@@ -7,23 +7,20 @@
   },
   "windows": {
     "engine": {
-      "version": "0.2.0-beta.6",
-      "url": "https://github.com/jia1217/vigenflow/releases/download/v0.2.0-beta.6/vgf_0.2.0-beta.6_windows_amd64.zip",
-      "sha256": "ca7ebe67007f0b2d1f1996b9af6a2d7282ee79129d5fe33d543844c083c1f3d7",
-      "archive_root": "vgf_0.2.0-beta.6_windows_amd64"
+      "version": "0.2.0-beta.7",
+      "url": "https://github.com/jia1217/vigenflow/releases/download/v0.2.0-beta.7/vgf_0.2.0-beta.7_windows_amd64.zip",
+      "sha256": "ddf91b71a399cce627f261155cc6532041180c28a6077fad2a101ab8d7851994",
+      "archive_root": "vgf_0.2.0-beta.7_windows_amd64"
     },
     "models": {
       "FLUX.2 Klein 4B": { "worker": false },
       "FLUX.1 Schnell": { "worker": false },
       "Krea 2 Turbo": { "worker": false },
-      "Qwen-Image 2.1 Turbo": { "worker": false, "npu_files": "all_npu_files/qwen_image_21/base" },
+      "Qwen-Image 2.1 Turbo": { "worker": false },
       "Z-Image Turbo": { "worker": false },
       "FLUX.2 Klein 4B Edit": { "worker": false },
-      "Qwen-Image 2.1 Turbo Edit": { "worker": false, "npu_files": "all_npu_files/qwen_image_21/edit" },
-      "SeedVR2 3B": { "worker": false },
-      "FLUX.3 image klein": { "lora": false },
-      "FLUX.3 image klein Edit": { "lora": false },
-      "MOSS-Image-SFT": { "enabled": false }
+      "Qwen-Image 2.1 Turbo Edit": { "worker": false },
+      "SeedVR2 3B": { "worker": false }
     }
   },
   "models": {
