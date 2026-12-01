@@ -306,7 +306,8 @@ def _resolve_lora_stack(spec, model, stack):
                 raise ValueError(f"LoRA '{item['config_name']}' is not in {model}'s loras.jsonc "
                                  f"({spec['host_dir']}); choose a LoRA made for {model}")
             extra = tuple(sorted((k, v) for k, v in entry.items()
-                                 if k in ("trigger", "source", "license") and isinstance(v, str)))
+                                 if (k in ("trigger", "source", "license") and isinstance(v, str)) or
+                                 (spec["base_steps"] and k in ("steps", "guidance") and isinstance(v, (int, float)))))
             if entry.get("trigger"):
                 notes.append(f"{entry['name']}: {entry['trigger']}")
             resolved.append((entry["file"], float(item["strength"]), extra))
@@ -340,7 +341,8 @@ def run_text_to_image(model, prompt, seed, steps, width, height, lora, lora_scal
         raise ValueError(f"{model} takes 1 to {spec['max_images']} images")
     if spec["kind"] != "edit" and images:
         raise ValueError(f"{model} is a text-to-image model; use it on VigenFlow: Text to Image (NPU)")
-    steps = npu_worker.resolve_steps(spec, steps)
+    if not spec["base_steps"]:   # else from the LoRAs, below
+        steps = npu_worker.resolve_steps(spec, steps)
     stack, trigger_notes = _resolve_lora_stack(spec, model, lora_stack) if lora_stack else ((), [])
     lora_file = lora_file.strip()
     if stack:
@@ -377,6 +379,10 @@ def run_text_to_image(model, prompt, seed, steps, width, height, lora, lora_scal
             if model_management is not None:
                 model_management.throw_exception_if_processing_interrupted()
             raise
+        if spec["base_steps"]:   # MOSS: after the install, because it reads the engine's loras.jsonc
+            steps, lora = npu_worker.resolve_lora_steps(spec, steps, lora, stack)
+            if lora is None:
+                scale = None
         w = npu_worker.get_worker(spec, height, width, lora, scale, comfy_models_dir, stack or None, refs)
 
         # Live status on the node itself: stage, elapsed time and worker RAM as text, plus

@@ -1,9 +1,9 @@
 {
   "engine": {
-    "version": "0.2.0-beta.6",
-    "url": "https://github.com/jia1217/vigenflow/releases/download/v0.2.0-beta.6/vgf_0.2.0-beta.6_ubuntu_amd64.zip",
-    "sha256": "e09fb1035499b13a73498243447e51de37ba0c14dd42185ce4119de1af68cd4d",
-    "archive_root": "vgf_0.2.0-beta.6_ubuntu_amd64"
+    "version": "0.2.0-beta.7",
+    "url": "https://github.com/jia1217/vigenflow/releases/download/v0.2.0-beta.7/vgf_0.2.0-beta.7_ubuntu_amd64.zip",
+    "sha256": "fa716957722272d2cc0e378e03c31c15ab8c8c8c0a6d0dd55d7ff357d26b24d9",
+    "archive_root": "vgf_0.2.0-beta.7_ubuntu_amd64"
   },
   "windows": {
     "engine": {
@@ -20,7 +20,10 @@
       "Z-Image Turbo": { "worker": false },
       "FLUX.2 Klein 4B Edit": { "worker": false },
       "Qwen-Image 2.1 Turbo Edit": { "worker": false, "npu_files": "all_npu_files/qwen_image_21/edit" },
-      "SeedVR2 3B": { "worker": false }
+      "SeedVR2 3B": { "worker": false },
+      "FLUX.3 image klein": { "lora": false },
+      "FLUX.3 image klein Edit": { "lora": false },
+      "MOSS-Image-SFT": { "enabled": false }
     }
   },
   "models": {
@@ -52,7 +55,7 @@
     },
     "Qwen-Image 2.1 Turbo": {
       "id": "qwen_image_2_1_turbo",
-      "npu_files": "all_npu_files/qwen_image/base",
+      "npu_files": "all_npu_files/qwen_image_21/base",
       "steps": 8,
       "allowed_steps": [
         8
@@ -79,12 +82,18 @@
         16
       ],
       "min_size": 64,
-      "lora": false,
       "worker": false,
       "license": {
         "name": "FLUX Kommunity License (non-commercial; outputs commercially only below USD 5 million annual revenue)",
         "url": "https://huggingface.co/black-forest-labs/flux-3-image-klein"
       }
+    },
+    "MOSS-Image-SFT": {
+      "id": "moss_image_sft",
+      "npu_files": "all_npu_files/moss_image_sft",
+      "steps": 4,
+      "base_steps": 50,
+      "worker": false
     },
     "FLUX.2 Klein 4B Edit": {
       "id": "flux2_klein_4B_edit",
@@ -102,7 +111,7 @@
       "id": "qwen_image_2_1_turbo_edit",
       "kind": "edit",
       "weights_id": "qwen_image_2_1_turbo",
-      "npu_files": "all_npu_files/qwen_image/edit",
+      "npu_files": "all_npu_files/qwen_image_21/edit",
       "max_images": 10,
       "reference_token_limit": 16384,
       "steps": 8,
@@ -130,7 +139,6 @@
         16
       ],
       "min_size": 64,
-      "lora": false,
       "worker": false,
       "license": {
         "name": "FLUX Kommunity License (non-commercial; outputs commercially only below USD 5 million annual revenue)",
