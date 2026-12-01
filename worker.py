@@ -150,7 +150,9 @@ def load_settings(host_dir=NODE_DIR):
             "reference_token_limit": int(entry.get("reference_token_limit", 0)),   # 0: no budget
             "worker": entry.get("worker", True),   # false: run.exe has no worker mode (one run per image)
             "host_dir": host, "npu_files_path": npu, "extra_npu_files": extra_npu,
-            "lora": entry.get("lora", True),        # false: the worker takes no LoRA (FLUX.3)
+            "lora": entry.get("lora", True),        # false: the worker takes no LoRA (FLUX.3 on Windows)
+            # MOSS: the LoRAs set the steps and CFG; base_steps without such a LoRA. --steps is never passed.
+            "base_steps": int(entry.get("base_steps", 0)),
             "min_size": int(entry.get("min_size", 16)),   # smallest image side the worker accepts
             "reference_preparation": entry.get("reference_preparation", ""),   # "flux3": worker resizes refs
             "weights_path": weights or (os.path.join(weights_dir, weights_id) if weights_id else None),
@@ -186,6 +188,32 @@ def resolve_steps(spec, steps):
         raise WorkerError(f"{spec['name']} accepts steps {spec['min_steps']}..{spec['max_steps']} "
                           f"(0 = default {spec['steps']})")
     return steps
+
+
+def resolve_lora_steps(spec, steps, lora, lora_stack=None):
+    """(steps, lora) for a model whose LoRAs set the steps and CFG (base_steps in models.json: MOSS).
+    Nothing chosen ("none", no stack) uses the LoRAs enabled in loras.jsonc, as the VigenFlow server
+    does; base_steps as steps then runs the model without a LoRA. Call it once the engine is
+    installed (it reads loras.jsonc). run.exe picks the same steps itself."""
+    base = spec["base_steps"]
+    if lora_stack:
+        chosen = [dict(extra) for _, _, extra in lora_stack]
+    else:
+        if lora == "none":
+            if steps == base:
+                return base, "none"
+            lora = None   # no --lora: run.exe merges the enabled entries
+        chosen = [e for e in lora_entries(spec["host_dir"])
+                  if (e.get("enabled") is True if lora is None else e["name"] == lora)]
+    counts = sorted({e["steps"] for e in chosen if e.get("steps")})
+    if len(counts) > 1:
+        raise WorkerError(f"{spec['name']}: the chosen LoRAs need different steps "
+                          f"({', '.join(map(str, counts))}); use only one of them")
+    needed = counts[0] if counts else base
+    if steps and steps != needed:
+        raise WorkerError(f"{spec['name']} takes its steps from the LoRAs: {needed} with this choice, not {steps}. "
+                          f"Set steps to 0 (or {base} with no LoRA chosen, for the model without a LoRA)")
+    return needed, lora
 
 
 def strip_jsonc(text):
@@ -300,7 +328,7 @@ class NPUWorker:
         cmd = [exe] + ([] if self.one_shot else ["--mode", "performance", "--worker"]) + \
               ([] if self.upscale else ["--height", str(height), "--width", str(width)])
         self._size = height
-        if not self.upscale and spec.get("lora", True):   # SeedVR2 and FLUX.3 take no LoRA
+        if not self.upscale and spec.get("lora", True):   # SeedVR2 takes no LoRA
             if lora_stack:   # Load LoRA nodes: own list, one strength per LoRA, no --lora_scale
                 self._lora_config, names = write_lora_stack(lora_stack)
                 cmd += ["--lora_config", self._lora_config]
@@ -475,8 +503,9 @@ class NPUWorker:
             cmd = self._cmd + ["--seed", str(int(seed)), "--upscaling_size", str(self._size),
                                "--output", os.path.abspath(output)]
         else:
-            cmd = self._cmd + [f"--prompt={prompt}", "--seed", str(int(seed)),
-                               "--steps", str(int(steps or self.spec["steps"])), "--output", os.path.abspath(output)]
+            cmd = self._cmd + [f"--prompt={prompt}", "--seed", str(int(seed)), "--output", os.path.abspath(output)]
+            if not self.spec.get("base_steps"):   # MOSS: the LoRAs set steps and CFG together
+                cmd += ["--steps", str(int(steps or self.spec["steps"]))]
         for image in input_images or ():
             cmd += ["--input_image", os.path.abspath(image)]
         self._tail = self._log = b""
@@ -616,7 +645,10 @@ if __name__ == "__main__":
     if not args.prompt or not args.output:
         ap.error("--prompt and --output are required")
     spec = model_spec(host, args.model or models[0])
-    steps = resolve_steps(spec, args.steps)
+    if spec["base_steps"]:
+        steps, args.lora = resolve_lora_steps(spec, args.steps, args.lora)
+    else:
+        steps = resolve_steps(spec, args.steps)
     for i, prompt in enumerate(args.prompt):
         out = args.output if i == 0 else args.output.replace(".png", f"_{i}.png")
         t = time.time()
