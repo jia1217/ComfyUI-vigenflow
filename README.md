@@ -14,7 +14,7 @@ Everything runs on the NPU.
 | **Z-Image-Turbo** | `z-image-turbo` | 4 or 8 | ~17 s | ✅ | ✅ |
 | **Qwen Image 2.1 Turbo** | `qwen-image-2.1-turbo` | 8 | ~30 s | ✅ | ✅ |
 | **FLUX.3 image klein** | `flux3-image-klein` | 16 | ~29 s | ✅ | ✅ |
-| **MOSS-Image-SFT** (new) | `moss-image-sft` | 4 | ~13 s | not yet | ✅ |
+| **MOSS-Image-SFT** (new) | `moss-image-sft` | 4 | ~13 s | ✅ | ✅ |
 
 ### ✏️ Image-to-Image (Editing and Upscaling)
 
@@ -30,11 +30,11 @@ The times are for the Beta 7 engine on Ubuntu (Ryzen AI 9 HX 370), for one 1024 
 times are for one reference image; SeedVR2-3B's is for an upscale to 1024 × 1024. Loading the model
 comes on top, see [Behaviour](#behaviour).
 
-On Ubuntu the node uses the VigenFlow
+On Ubuntu and Windows the node uses the VigenFlow
 [Beta 7](https://github.com/jia1217/vigenflow/releases/tag/v0.2.0-beta.7) engine, which adds
-MOSS-Image-SFT, LoRAs for FLUX.3 image klein and its Edit model, and a fix for FLUX.1-schnell
-(the same prompt, seed and settings could sometimes give a different image). On Windows it still uses
-[Beta 6](https://github.com/jia1217/vigenflow/releases/tag/v0.2.0-beta.6), without these changes.
+MOSS-Image-SFT and LoRAs for FLUX.3 image klein and its Edit model. On Ubuntu it also has a fix for
+FLUX.1-schnell (the same prompt, seed and settings could sometimes give a different image); the
+Windows FLUX.1-schnell program is the same as in Beta 6.
 
 ## Requirements
 
@@ -44,11 +44,10 @@ MOSS-Image-SFT, LoRAs for FLUX.3 image klein and its Edit model, and a fix for F
 | Processor | Ryzen AI with an XDNA 2 NPU | Ryzen AI with an XDNA 2 NPU |
 | NPU driver | AMD XRT with the amdxdna driver (`/dev/accel/accel0`) | AMD NPU driver ("NPU Compute Accelerator Device" in Device Manager) |
 | Libraries | Boost.ProgramOptions 1.83: `sudo apt install libboost-program-options1.83.0` | none: the release ships its DLLs |
-| VigenFlow engine | `vgf_0.2.0-beta.7_ubuntu_amd64.zip` (about 48 MB) | `vgf_0.2.0-beta.6_windows_amd64.zip` (about 48 MB) |
+| VigenFlow engine | `vgf_0.2.0-beta.7_ubuntu_amd64.zip` (about 48 MB) | `vgf_0.2.0-beta.7_windows_amd64.zip` (about 52 MB) |
 
 The node picks the engine for your system, downloads it from the VigenFlow release
-([Beta 7](https://github.com/jia1217/vigenflow/releases/tag/v0.2.0-beta.7) on Ubuntu,
-[Beta 6](https://github.com/jia1217/vigenflow/releases/tag/v0.2.0-beta.6) on Windows) on first use and
+([Beta 7](https://github.com/jia1217/vigenflow/releases/tag/v0.2.0-beta.7)) on first use and
 checks its SHA256. It also checks the NPU and libraries and says what is missing. Any ComfyUI
 install works: a git clone with a virtual environment, the Windows portable build or ComfyUI
 Desktop. ComfyUI's own PyTorch nodes can run on the CPU (`--cpu`); the VigenFlow nodes always use the NPU.
@@ -138,7 +137,7 @@ models that do not need it). To accept once for every workflow instead, create
 **Steps:** 0 uses the model's default (FLUX.2 4, FLUX.1 4, Krea 2 8, Qwen-Image 8, Z-Image 8,
 FLUX.3 16, MOSS 4, FLUX.2 Edit 4, Qwen-Image Edit 8, FLUX.3 Edit 16).
 
-**MOSS-Image-SFT** (Ubuntu) takes its steps and CFG from its LoRAs, so leave `steps` at 0:
+**MOSS-Image-SFT** takes its steps and CFG from its LoRAs, so leave `steps` at 0:
 
 | LoRA | Steps | CFG |
 |---|---:|---:|
@@ -157,9 +156,9 @@ image_1–image_4 on Edit Prompt and more through its `references` input (VigenF
 **FLUX.3 image klein Edit** uses the FLUX.3 image klein weights (and the same license) and takes
 up to 10 references with no token budget. The worker resizes them itself, as the official FLUX.3
 pipeline does: one reference to at most 4 megapixels, several to at most 1024 × 1024 each. The
-node lists, for each reference, the size FLUX.3 uses and its tokens. On Ubuntu both FLUX.3 models
-take LoRAs, from the folder `flux3_image_klein`. On Windows they take none yet: set `lora` to none
-and leave `lora_stack` unconnected.
+node lists, for each reference, the size FLUX.3 uses and its tokens. Both FLUX.3 models
+take LoRAs, from the folder `flux3_image_klein`. The engine's own FLUX.3 LoRAs differ between
+Ubuntu and Windows.
 
 **Editing output size** (on Image Edit, or from Edit Output Size), as in the VigenFlow Studio:
 `keep_ratio` (default on) fits the first image's shape inside the chosen size (1024 × 1024 →
@@ -186,8 +185,8 @@ the ones the engine ships with (downloaded on first use) and your own `.safetens
 | Krea 2 Turbo | `krea2_turbo` |
 | Qwen-Image 2.1 Turbo | `qwen_image_2_1_turbo` |
 | Z-Image Turbo | `z_image_turbo` |
-| FLUX.3 image klein and its Edit model (Ubuntu) | `flux3_image_klein` |
-| MOSS-Image-SFT (Ubuntu) | `moss_image_sft` |
+| FLUX.3 image klein and its Edit model | `flux3_image_klein` |
+| MOSS-Image-SFT | `moss_image_sft` |
 
 To delete one of your files, delete it from that folder and reload the page.
 
@@ -249,8 +248,7 @@ Paths are absolute or relative to this folder. On Windows write them with `/` or
 Restart ComfyUI after changing this file.
 
 **Without internet access**, download the engine zip for your system from the release
-([Beta 7](https://github.com/jia1217/vigenflow/releases/tag/v0.2.0-beta.7) for Ubuntu,
-[Beta 6](https://github.com/jia1217/vigenflow/releases/tag/v0.2.0-beta.6) for Windows) on another computer and
+([Beta 7](https://github.com/jia1217/vigenflow/releases/tag/v0.2.0-beta.7)) on another computer and
 install it from that copy (the SHA256 is still checked):
 
 ```bash
@@ -258,7 +256,7 @@ VIGENFLOW_ENGINE_ZIP=/path/to/vgf_0.2.0-beta.7_ubuntu_amd64.zip python install.p
 ```
 
 ```powershell
-$env:VIGENFLOW_ENGINE_ZIP = "C:\Downloads\vgf_0.2.0-beta.6_windows_amd64.zip"; python install.py
+$env:VIGENFLOW_ENGINE_ZIP = "C:\Downloads\vgf_0.2.0-beta.7_windows_amd64.zip"; python install.py
 ```
 
 ## Test without ComfyUI

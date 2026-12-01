@@ -150,7 +150,7 @@ def load_settings(host_dir=NODE_DIR):
             "reference_token_limit": int(entry.get("reference_token_limit", 0)),   # 0: no budget
             "worker": entry.get("worker", True),   # false: run.exe has no worker mode (one run per image)
             "host_dir": host, "npu_files_path": npu, "extra_npu_files": extra_npu,
-            "lora": entry.get("lora", True),        # false: the worker takes no LoRA (FLUX.3 on Windows)
+            "lora": entry.get("lora", True),        # false: the worker takes no LoRA
             # MOSS: the LoRAs set the steps and CFG; base_steps without such a LoRA. --steps is never passed.
             "base_steps": int(entry.get("base_steps", 0)),
             "min_size": int(entry.get("min_size", 16)),   # smallest image side the worker accepts
