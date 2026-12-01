@@ -8,27 +8,28 @@ Everything runs on the NPU.
 
 | Model | Model ID | Denoising steps | Time per image | Windows | Ubuntu |
 | --- | --- | ---: | ---: | :---: | :---: |
-| **FLUX.1-schnell** | `flux1-schnell` | 4 | ~18 s | ✅ | ✅ |
-| **FLUX.2-klein-4B** | `flux2-klein-4B` | 4 | ~8 s | ✅ | ✅ |
-| **Krea 2 Turbo** | `krea2-turbo` | 8 | ~42 s | ✅ | ✅ |
-| **Z-Image-Turbo** | `z-image-turbo` | 4 or 8 | ~17 s | ✅ | ✅ |
-| **Qwen Image 2.1 Turbo** | `qwen-image-2.1-turbo` | 8 | ~30 s | ✅ | ✅ |
-| **FLUX.3 image klein** | `flux3-image-klein` | 16 | ~29 s | ✅ | ✅ |
-| **MOSS-Image-SFT** (new) | `moss-image-sft` | 4 | ~13 s | ✅ | ✅ |
+| **FLUX.1-schnell** | `flux1-schnell` | 4 | 18.2 s | ✅ | ✅ |
+| **FLUX.2-klein-4B** | `flux2-klein-4B` | 4 | 7.7 s | ✅ | ✅ |
+| **Krea 2 Turbo** | `krea2-turbo` | 8 | 42.4 s | ✅ | ✅ |
+| **Z-Image-Turbo** | `z-image-turbo` | 4 or 8 | 16.8 s (4 steps) | ✅ | ✅ |
+| **Qwen Image 2.1 Turbo** | `qwen-image-2.1-turbo` | 8 | 30.1 s | ✅ | ✅ |
+| **FLUX.3 image klein** | `flux3-image-klein` | 16 | 29.4 s | ✅ | ✅ |
+| **MOSS-Image-SFT** (new) | `moss-image-sft` | 4 | 12.6 s | ✅ | ✅ |
 
 ### ✏️ Image-to-Image (Editing and Upscaling)
 
 | Model | Model ID | Denoising steps | Time per image | Windows | Ubuntu |
 | --- | --- | ---: | ---: | :---: | :---: |
-| **FLUX.2-klein-4B Edit** | `flux2-klein-4B-edit` | 4 | ~17 s | ✅ | ✅ |
-| **Qwen Image 2.1 Turbo Edit** | `qwen-image-2.1-turbo-edit` | 8 | ~42 s | ✅ | ✅ |
-| **FLUX.3 image klein Edit** | `flux3-image-klein-edit` | 16 | ~66 s | ✅ | ✅ |
-| **SeedVR2-3B** (upscaling) | `seedvr2-3B` | 1 | ~5.5 s | ✅ | ✅ |
+| **FLUX.2-klein-4B Edit** | `flux2-klein-4B-edit` | 4 | 17.2 s | ✅ | ✅ |
+| **Qwen Image 2.1 Turbo Edit** | `qwen-image-2.1-turbo-edit` | 8 | 41.6 s | ✅ | ✅ |
+| **FLUX.3 image klein Edit** | `flux3-image-klein-edit` | 16 | 65.8 s | ✅ | ✅ |
+| **SeedVR2-3B** (upscaling) | `seedvr2-3B` | 1 | 5.3 s | ✅ | ✅ |
 
-The times are for the Beta 7 engine on Ubuntu (Ryzen AI 9 HX 370), for one 1024 × 1024 image
-(Z-Image-Turbo at 4 steps, MOSS with its default `turbo4` LoRA); Windows times may differ. Editing
-times are for one reference image; SeedVR2-3B's is for an upscale to 1024 × 1024. Loading the model
-comes on top, see [Behaviour](#behaviour).
+These are VigenFlow Beta 7 inference times for one 1024 × 1024 image on Ubuntu with a Ryzen AI 9 HX 370.
+Each table entry is the median of three runs and excludes model loading. Editing uses one reference image,
+and SeedVR2 upscales to 1024 × 1024. Only MOSS uses a LoRA (the default `turbo4`). Windows times may differ.
+See [VigenFlow’s benchmark settings](https://github.com/jia1217/vigenflow/blob/main/docs/performance.md#comparison-settings)
+and [ComfyUI model loading behaviour](#behaviour).
 
 On Ubuntu and Windows the node uses the VigenFlow
 [Beta 7](https://github.com/jia1217/vigenflow/releases/tag/v0.2.0-beta.7) engine, which adds
@@ -143,7 +144,7 @@ FLUX.3 16, MOSS 4, FLUX.2 Edit 4, Qwen-Image Edit 8, FLUX.3 Edit 16).
 |---|---:|---:|
 | none chosen: the default `turbo4` | 4 | 1 |
 | `turbo4` | 4 | 1 |
-| `dmd8` (set its strength to 0.7) | 8 | 1 |
+| `dmd8` (set its strength to 0.7, 23.6 s in one run) | 8 | 1 |
 | none chosen and `steps` set to 50: no LoRA (about 4.5 minutes) | 50 | 3 |
 
 Use `turbo4` or `dmd8`, not both. If you choose only other LoRAs, MOSS uses 50 steps and CFG 3; to keep it
