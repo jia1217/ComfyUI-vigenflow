@@ -10,6 +10,8 @@ import tempfile
 import time
 import uuid
 
+import shutil
+
 import numpy as np
 import torch
 from PIL import Image
@@ -26,6 +28,18 @@ except ImportError:
     model_management = None
     folder_paths = None
     PromptServer = None
+
+try:  # ComfyUI's VIDEO type (Save Video, Preview Video take it)
+    from comfy_api.input_impl import VideoFromFile
+except ImportError:
+    VideoFromFile = None
+
+
+KEEP_DENOISING = ("BOOLEAN", {
+    "default": True,
+    "tooltip": "On: the NPU worker keeps the model's denoising weights loaded after the image, so the next "
+               "image with the same model, size and LoRAs starts faster (it holds about 5-15 GB of RAM until "
+               "another model, size or LoRA choice, or this switch off). Off: the model is freed after every image."})
 
 
 def _interrupted():
@@ -234,7 +248,7 @@ def _size_from_latent(latent):
 
 
 def _accept_license_input(models):
-    """The "I agree" switch for models whose weights have their own license (Krea 2, Qwen-Image)."""
+    """The "I agree" switch for models whose weights have their own license (Krea 2, Qwen-Image, FLUX.3, LTX-Video)."""
     host = npu_worker.default_host_dir()
     licensed = [npu_worker.model_spec(host, m) for m in models if npu_worker.model_spec(host, m).get("license")]
     terms = "; ".join(f"{s['name']}: {s['license']['name']}, {s['license']['url']}" for s in licensed)
@@ -321,7 +335,8 @@ def _resolve_lora_stack(spec, model, stack):
 def run_text_to_image(model, prompt, seed, steps, width, height, lora, lora_scale, keep_loaded,
                       lora_file="", unique_id=None, latent_size=None, lora_stack=None, input_images=None,
                       input_limit="Auto", accept_license=False):
-    keep_loaded = False   # always release the model after the image (the widget is hidden)
+    """keep_loaded: the keep_denoising switch. Only models with a kept worker (keep_denoising in
+    models.json) stay loaded; the others are released after every image."""
     if not prompt.strip():
         raise ValueError("prompt is empty")
     if latent_size is not None:
@@ -383,7 +398,9 @@ def run_text_to_image(model, prompt, seed, steps, width, height, lora, lora_scal
             steps, lora = npu_worker.resolve_lora_steps(spec, steps, lora, stack)
             if lora is None:
                 scale = None
-        w = npu_worker.get_worker(spec, height, width, lora, scale, comfy_models_dir, stack or None, refs)
+        w = npu_worker.get_worker(spec, height, width, lora, scale, comfy_models_dir, stack or None, refs,
+                                  keep=bool(keep_loaded))
+        keep_loaded = w.kept
 
         # Live status on the node itself: stage, elapsed time and worker RAM as text, plus
         # the node's progress bar (text encoder 1 + denoising steps + VAE 1 units).
@@ -421,7 +438,7 @@ def run_text_to_image(model, prompt, seed, steps, width, height, lora, lora_scal
             if not w.one_shot:   # a worker prints them once at start-up; a normal run prints them itself
                 print(f"H = {height}\nW = {width}\nPrompt = {prompt}", file=sys.stderr, flush=True)
             reply = w.generate(prompt, seed, png, steps, should_cancel=tick, input_images=refs)
-            ram_now, ram_peak = w.memory_gb()   # before keep_loaded=False releases the worker
+            ram_now, ram_peak = w.memory_gb()   # before a one-shot worker is released
         except npu_worker.Cancelled:
             npu_worker.release_worker()
             if model_management is not None:
@@ -444,7 +461,7 @@ def run_text_to_image(model, prompt, seed, steps, width, height, lora, lora_scal
                f"{'model was resident' if reply.get('reused') else 'model loaded for this image'}")
     # RAM of run.exe (model weights + NPU buffers); ComfyUI's own process is not included.
     memory = (f"NPU worker RAM: {ram_now:.2f} GB now, {ram_peak:.2f} GB peak since load"
-              f"{'' if keep_loaded else '; released after this image'}")
+              f"{'; denoising weights kept loaded' if keep_loaded else '; released after this image'}")
     loras = (" LoRAs " + ", ".join(f"{os.path.basename(f)} x{s:g}" for f, s, _ in stack) + ";") if stack else ""
     print(f"[VigenFlow {model}] {width}x{height} seed {seed} steps {steps};{loras} {timings}; {memory}", flush=True)
     for line in ref_lines:
@@ -523,6 +540,7 @@ class VigenFlowTextToImage:
                 "lora_file": ("STRING", {"default": "",
                                          "tooltip": "Path to a .safetensors LoRA; replaces the 'lora' choice when set."}),
                 "accept_license": _accept_license_input(models),
+                "keep_denoising": KEEP_DENOISING,
             },
             "hidden": {"unique_id": "UNIQUE_ID"},
             "optional": {
@@ -540,7 +558,7 @@ class VigenFlowTextToImage:
 
     def generate(self, model, prompt, aspect_ratio, size, width, height, steps, seed, lora, lora_scale,
                  lora_file, keep_loaded=False, unique_id=None, lora_stack=None, prompt_text=None, image_size=None,
-                 accept_license=False):
+                 accept_license=False, keep_denoising=True):
         if image_size is not None:
             width, height = _size_box(image_size)[:2]
         else:
@@ -548,7 +566,7 @@ class VigenFlowTextToImage:
         if prompt_text is not None:
             prompt = prompt_text
         return run_text_to_image(model, prompt, seed, steps, width, height, lora, lora_scale,
-                                 keep_loaded, lora_file, unique_id, None, lora_stack, accept_license=accept_license)
+                                 keep_denoising, lora_file, unique_id, None, lora_stack, accept_license=accept_license)
 
 
 class VigenFlowImageEdit:
@@ -585,6 +603,7 @@ class VigenFlowImageEdit:
                                "references first). Smaller is faster: each 16x16 block is one token."}),
                 "size_from_image": SIZE_FROM_IMAGE,
                 "accept_license": _accept_license_input(models),
+                "keep_denoising": KEEP_DENOISING,
             },
             "hidden": {"unique_id": "UNIQUE_ID"},
             "optional": {
@@ -606,7 +625,7 @@ class VigenFlowImageEdit:
 
     def edit(self, model, prompt, aspect_ratio, size, width, height, keep_ratio, match_input, steps, seed,
              lora, lora_scale, lora_file, input_limit="Auto", size_from_image=1, accept_license=False,
-             unique_id=None, lora_stack=None,
+             keep_denoising=True, unique_id=None, lora_stack=None,
              prompt_text=None, image_size=None, references=None, image=None, edit_input=None):
         images = (list(edit_input["images"]) if edit_input is not None else []) + \
                  ([image[i:i + 1] for i in range(image.shape[0])] if image is not None else []) + list(references or [])
@@ -626,7 +645,7 @@ class VigenFlowImageEdit:
             prompt = prompt_text
         if edit_input is not None:
             prompt = edit_input["prompt"]
-        return run_text_to_image(model, prompt, seed, steps, width, height, lora, lora_scale, False,
+        return run_text_to_image(model, prompt, seed, steps, width, height, lora, lora_scale, keep_denoising,
                                  lora_file, unique_id, None, lora_stack, images, input_limit, accept_license)
 
 
@@ -646,6 +665,7 @@ class VigenFlowUpscale:
                 "upscaling_size": ("INT", {"default": 2048, "min": 16, "max": 2048, "step": 16,
                                            "tooltip": "Side of the square output, a multiple of 16"}),
                 "seed": ("INT", {"default": 0, "min": 0, "max": 2**31 - 1}),
+                "keep_denoising": KEEP_DENOISING,
             },
             "hidden": {"unique_id": "UNIQUE_ID"},
         }
@@ -655,7 +675,7 @@ class VigenFlowUpscale:
     FUNCTION = "upscale"
     CATEGORY = "NPU"
 
-    def upscale(self, model, image, upscaling_size, seed, unique_id=None):
+    def upscale(self, model, image, upscaling_size, seed, keep_denoising=True, unique_id=None):
         if upscaling_size % 16 or not 16 <= upscaling_size <= 2048:
             raise ValueError("upscaling_size must be 16-2048 and a multiple of 16")
         spec = npu_worker.model_spec(npu_worker.default_host_dir(), model)
@@ -681,8 +701,9 @@ class VigenFlowUpscale:
         png = os.path.join(tmp_dir, f"vigenflow_upscale_{uuid.uuid4().hex}.png")
         picture.crop((left, top, left + side, top + side)).resize((upscaling_size, upscaling_size), Image.LANCZOS).save(source)
         status("Upscaling on the NPU...")
+        w = None
         try:
-            w = npu_worker.get_worker(spec, upscaling_size, upscaling_size)
+            w = npu_worker.get_worker(spec, upscaling_size, upscaling_size, keep=bool(keep_denoising))
             try:
                 print(f"[VigenFlow {model}] input {src_w} × {src_h}" + (" (center-cropped to a square)" if src_w != src_h else ""),
                       file=sys.stderr, flush=True)
@@ -699,7 +720,8 @@ class VigenFlowUpscale:
             for path in (source, png):
                 if os.path.exists(path):
                     os.remove(path)
-            npu_worker.release_worker()
+            if w is None or not (keep_denoising and w.kept):
+                npu_worker.release_worker()
         summary = (f"Input {src_w} × {src_h}" + (" → center-cropped to a square" if src_w != src_h else "") + "\n"
                    f"Output size {upscaling_size} × {upscaling_size}\n"
                    f"VAE encoder runtime {reply.get('conditioning_seconds', 0.0):.2f} s\n"
@@ -709,6 +731,118 @@ class VigenFlowUpscale:
         print(f"[VigenFlow {model}] {upscaling_size}x{upscaling_size} seed {seed}; E2E {reply.get('e2e_seconds', 0.0):.2f} s; "
               f"request {reply.get('request_seconds', 0.0):.2f} s; NPU worker RAM peak {ram_peak:.2f} GB", flush=True)
         return {"ui": {"text": [summary]}, "result": (torch.from_numpy(pixels).unsqueeze(0),)}
+
+
+def _frames(seconds, frame_rate):
+    """Seconds -> frames: the nearest 8k + 1 at frame_rate, 9 to 121 (as the VigenFlow server rounds)."""
+    k = max(1, min(15, round((seconds * frame_rate - 1) / 8)))
+    return 8 * k + 1
+
+
+class VigenFlowTextToVideo:
+    """Prompt -> MP4 video with a VigenFlow video model (LTX-Video 2B 0.9.8 distilled), on the NPU.
+    One run.exe per video; it needs ffmpeg (with libx264) to write the MP4."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        host = npu_worker.default_host_dir()
+        models = npu_worker.available_models(host, "video")
+        return {
+            "required": {
+                "model": (models, {"default": models[0] if models else None,
+                                   "tooltip": "VigenFlow video models (models.json); the engine and weights "
+                                              "(18.6 GB for LTX-Video) download on first use"}),
+                "prompt": ("STRING", {"multiline": True, "default": "a penguin walking on the beach",
+                                      "tooltip": "Describe the video; a connected prompt_text replaces it"}),
+                "width": ("INT", {"default": 1216, "min": 256, "max": 1280, "step": 32}),
+                "height": ("INT", {"default": 704, "min": 256, "max": 1280, "step": 32}),
+                "seconds": ("FLOAT", {"default": 4.0, "min": 0.1, "max": 121.0, "step": 0.5,
+                                      "tooltip": "Length; rounded to the nearest 8k + 1 frames (9 to 121) at "
+                                                 "frame_rate. Ignored when num_frames is not 0."}),
+                "num_frames": ("INT", {"default": 0, "min": 0, "max": 121,
+                                       "tooltip": "0 = from seconds; otherwise 8k + 1 frames, 9 to 121"}),
+                "frame_rate": ("INT", {"default": 30, "min": 1, "max": 60}),
+                "seed": ("INT", {"default": 42, "min": 0, "max": 2**31 - 1}),
+                "accept_license": _accept_license_input(models),
+            },
+            "hidden": {"unique_id": "UNIQUE_ID"},
+            "optional": {"prompt_text": _optional_inputs()["prompt_text"]},
+        }
+
+    RETURN_TYPES = ("VIDEO",)
+    RETURN_NAMES = ("video",)
+    FUNCTION = "generate"
+    CATEGORY = "NPU"
+
+    def generate(self, model, prompt, width, height, seconds, num_frames, frame_rate, seed,
+                 accept_license=False, unique_id=None, prompt_text=None):
+        if VideoFromFile is None:
+            raise RuntimeError("This ComfyUI has no VIDEO type; update ComfyUI to use the video node")
+        if prompt_text is not None:
+            prompt = prompt_text
+        if not prompt.strip():
+            raise ValueError("prompt is empty")
+        if width % 32 or height % 32 or not (256 <= width <= 1280 and 256 <= height <= 1280):
+            raise ValueError("width and height must be 256 to 1280 and multiples of 32")
+        if num_frames:
+            if num_frames % 8 != 1 or not 9 <= num_frames <= 121:
+                raise ValueError("num_frames must be 8k + 1 from 9 to 121 (or 0 to use seconds)")
+            frames = num_frames
+        else:
+            frames = _frames(seconds, frame_rate)
+        spec = npu_worker.model_spec(npu_worker.default_host_dir(), model)
+        show = PromptServer is not None and unique_id is not None
+
+        def status(text):
+            if show:
+                PromptServer.instance.send_progress_text(f"{model}: {text}", unique_id)
+
+        try:
+            installer.ensure_model(spec, status, _interrupted, accept_license)
+        except npu_worker.Cancelled:
+            if model_management is not None:
+                model_management.throw_exception_if_processing_interrupted()
+            raise
+        if not (shutil.which("ffmpeg") or os.path.isfile(os.path.join(spec["host_dir"], "ffmpeg.exe"))):
+            raise RuntimeError("The video worker needs ffmpeg to write the MP4. Install it "
+                               "(Ubuntu: sudo apt install ffmpeg; Windows: winget install Gyan.FFmpeg), "
+                               "then restart ComfyUI")
+        out_dir = folder_paths.get_temp_directory() if folder_paths else tempfile.gettempdir()
+        os.makedirs(out_dir, exist_ok=True)
+        mp4 = os.path.join(out_dir, f"vigenflow_video_{uuid.uuid4().hex}.mp4")
+        bar = comfy.utils.ProgressBar(100, node_id=unique_id) if show else None
+        w = npu_worker.get_worker(spec, height, width, keep=False)
+        last = [0.0]
+
+        def tick():
+            if show and time.time() - last[0] >= 0.5:
+                last[0] = time.time()
+                stage, done, count = w.progress() or ("", 0, 0)
+                share = {"": 0, "Text Encoder": 5, "Denoising": 5 + 75 * done // max(count, 1)}.get(stage, 100)
+                bar.update_absolute(share, 100)
+                status({"": "Text encoder...", "Text Encoder": "Denoising...",
+                        "Denoising": f"Denoising {done}/{count}" if done < count else "VAE decoder..."}
+                       .get(stage, "Writing the MP4..."))
+            return _interrupted()
+
+        print(f"[VigenFlow {model}] {width}x{height}, {frames} frames at {frame_rate} fps, seed {seed}", flush=True)
+        try:
+            reply = w.generate(prompt, seed, mp4, should_cancel=tick,
+                               extra_args=["--num_frames", str(frames), "--frame_rate", str(frame_rate)])
+        except npu_worker.Cancelled:
+            if model_management is not None:
+                model_management.throw_exception_if_processing_interrupted()
+            raise
+        finally:
+            npu_worker.release_worker()
+        summary = (f"Video {width} × {height}, {frames} frames at {frame_rate} fps ({frames / frame_rate:.2f} s)\n"
+                   f"Text encoder runtime {reply.get('text_encoder_seconds', 0.0):.2f} s\n"
+                   f"Denoising runtime {reply.get('denoising_seconds', 0.0):.2f} s\n"
+                   f"VAE decoder runtime {reply.get('vae_decoder_seconds', 0.0):.2f} s\n"
+                   f"E2E runtime {reply.get('e2e_seconds', 0.0):.2f} s")
+        print(f"[VigenFlow {model}] E2E {reply.get('e2e_seconds', 0.0):.2f} s; NPU worker RAM peak "
+              f"{w.memory_gb()[1]:.2f} GB", flush=True)
+        return {"ui": {"text": [summary]}, "result": (VideoFromFile(mp4),)}
 
 
 class VigenFlowPrompt:
@@ -1006,6 +1140,7 @@ NODE_CLASS_MAPPINGS = {
     "VigenFlowTextToImage": VigenFlowTextToImage,
     "VigenFlowImageEdit": VigenFlowImageEdit,
     "VigenFlowUpscale": VigenFlowUpscale,
+    "VigenFlowTextToVideo": VigenFlowTextToVideo,
     "VigenFlowPrompt": VigenFlowPrompt,
     "VigenFlowLoadLora": VigenFlowLoadLora,
     "VigenFlowImageSize": VigenFlowImageSize,
@@ -1019,6 +1154,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "VigenFlowTextToImage": "VigenFlow: Text to Image (NPU)",
     "VigenFlowImageEdit": "VigenFlow: Image Edit (NPU)",
     "VigenFlowUpscale": "VigenFlow: Upscale (NPU)",
+    "VigenFlowTextToVideo": "VigenFlow: Text to Video (NPU)",
     "VigenFlowPrompt": "VigenFlow: Prompt",
     "VigenFlowLoadLora": "VigenFlow: Load LoRA",
     "VigenFlowImageSize": "VigenFlow: Image Size",

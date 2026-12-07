@@ -1,26 +1,51 @@
 {
   "engine": {
-    "version": "0.2.0-beta.7",
-    "url": "https://github.com/jia1217/vigenflow/releases/download/v0.2.0-beta.7/vgf_0.2.0-beta.7_ubuntu_amd64.zip",
-    "sha256": "fa716957722272d2cc0e378e03c31c15ab8c8c8c0a6d0dd55d7ff357d26b24d9",
-    "archive_root": "vgf_0.2.0-beta.7_ubuntu_amd64"
+    "version": "0.2.0-beta.8",
+    "url": "https://github.com/jia1217/vigenflow/releases/download/v0.2.0-beta.8/vgf_0.2.0-beta.8_ubuntu_amd64.zip",
+    "sha256": "7457c380525578c88cbde25fa80dd15dc025277e2b6577b7701e88eb22d88c50",
+    "archive_root": "vgf_0.2.0-beta.8_ubuntu_amd64"
   },
   "windows": {
     "engine": {
-      "version": "0.2.0-beta.7",
-      "url": "https://github.com/jia1217/vigenflow/releases/download/v0.2.0-beta.7/vgf_0.2.0-beta.7_windows_amd64.zip",
-      "sha256": "ddf91b71a399cce627f261155cc6532041180c28a6077fad2a101ab8d7851994",
-      "archive_root": "vgf_0.2.0-beta.7_windows_amd64"
+      "version": "0.2.0-beta.8",
+      "url": "https://github.com/jia1217/vigenflow/releases/download/v0.2.0-beta.8/vgf_0.2.0-beta.8_windows_amd64.zip",
+      "sha256": "6e87737612e25493daf2c84a34957f9de098121fdf56a93fbac9d904db09a92f",
+      "archive_root": "vgf_0.2.0-beta.8_windows_amd64"
     },
     "models": {
-      "FLUX.2 Klein 4B": { "worker": false },
-      "FLUX.1 Schnell": { "worker": false },
-      "Krea 2 Turbo": { "worker": false },
-      "Qwen-Image 2.1 Turbo": { "worker": false },
-      "Z-Image Turbo": { "worker": false },
-      "FLUX.2 Klein 4B Edit": { "worker": false },
-      "Qwen-Image 2.1 Turbo Edit": { "worker": false },
-      "SeedVR2 3B": { "worker": false }
+      "FLUX.2 Klein 4B": {
+        "worker": false
+      },
+      "FLUX.1 Schnell": {
+        "worker": false
+      },
+      "Krea 2 Turbo": {
+        "worker": false
+      },
+      "Qwen-Image 2.1 Turbo": {
+        "worker": false
+      },
+      "Z-Image Turbo": {
+        "worker": false
+      },
+      "FLUX.2 Klein 4B Edit": {
+        "worker": false
+      },
+      "Qwen-Image 2.1 Turbo Edit": {
+        "worker": false
+      },
+      "SeedVR2 3B": {
+        "worker": false
+      },
+      "LTX-Video 2B": {
+        "worker": false
+      },
+      "FLUX.3 image klein": {
+        "worker": false
+      },
+      "MOSS-Image-SFT": {
+        "worker": false
+      }
     }
   },
   "models": {
@@ -30,14 +55,16 @@
       "steps": 4,
       "allowed_steps": [
         4
-      ]
+      ],
+      "keep_denoising": true
     },
     "FLUX.1 Schnell": {
       "id": "flux1_schnell",
       "npu_files": "all_npu_files/flux1_schnell",
       "steps": 4,
       "min_steps": 1,
-      "max_steps": 4
+      "max_steps": 4,
+      "keep_denoising": true
     },
     "Krea 2 Turbo": {
       "id": "krea2_turbo",
@@ -48,7 +75,8 @@
       "license": {
         "name": "Krea 2 Community License",
         "url": "https://huggingface.co/krea/Krea-2-Turbo"
-      }
+      },
+      "keep_denoising": true
     },
     "Qwen-Image 2.1 Turbo": {
       "id": "qwen_image_2_1_turbo",
@@ -60,7 +88,8 @@
       "license": {
         "name": "Qwen Research License Agreement (research and evaluation only)",
         "url": "https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo"
-      }
+      },
+      "keep_denoising": true
     },
     "Z-Image Turbo": {
       "id": "z_image_turbo",
@@ -69,7 +98,8 @@
       "allowed_steps": [
         4,
         8
-      ]
+      ],
+      "keep_denoising": true
     },
     "FLUX.3 image klein": {
       "id": "flux3_image_klein",
@@ -79,18 +109,18 @@
         16
       ],
       "min_size": 64,
-      "worker": false,
       "license": {
         "name": "FLUX Kommunity License (non-commercial; outputs commercially only below USD 5 million annual revenue)",
         "url": "https://huggingface.co/black-forest-labs/flux-3-image-klein"
-      }
+      },
+      "keep_denoising": true
     },
     "MOSS-Image-SFT": {
       "id": "moss_image_sft",
       "npu_files": "all_npu_files/moss_image_sft",
       "steps": 4,
       "base_steps": 50,
-      "worker": false
+      "keep_denoising": true
     },
     "FLUX.2 Klein 4B Edit": {
       "id": "flux2_klein_4B_edit",
@@ -102,7 +132,8 @@
       "allowed_steps": [
         4
       ],
-      "reference_token_limit": 65536
+      "reference_token_limit": 65536,
+      "keep_denoising": true
     },
     "Qwen-Image 2.1 Turbo Edit": {
       "id": "qwen_image_2_1_turbo_edit",
@@ -119,7 +150,7 @@
         "name": "Qwen Research License Agreement (research and evaluation only)",
         "url": "https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo"
       },
-      "worker": false
+      "keep_denoising": true
     },
     "FLUX.3 image klein Edit": {
       "id": "flux3_image_klein_edit",
@@ -147,11 +178,26 @@
       "kind": "upscale",
       "weights_id": "seedvr2",
       "npu_files": "all_npu_files/seedvr2_3B",
-      "worker": false,
       "steps": 1,
       "allowed_steps": [
         1
-      ]
+      ],
+      "keep_denoising": true
+    },
+    "LTX-Video 2B": {
+      "id": "ltx_video_2B",
+      "kind": "video",
+      "npu_files": "all_npu_files/ltx_video_2B",
+      "worker": false,
+      "lora": false,
+      "steps": 10,
+      "allowed_steps": [
+        10
+      ],
+      "license": {
+        "name": "LTXV Open Weights License 0.X (commercial use by companies with US$10 million or more in annual revenue needs an agreement with Lightricks)",
+        "url": "https://huggingface.co/Lightricks/LTX-Video"
+      }
     }
   }
 }
