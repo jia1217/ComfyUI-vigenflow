@@ -1,4 +1,5 @@
-"""Client for `run.exe --mode performance --worker` (one JSON line per image on stdin/stdout).
+"""Client for `run.exe --worker --keep_denoising` (one JSON line per image on stdin/stdout), or one
+run.exe per image for models without a kept worker or when keep_denoising is off.
 
 Every VigenFlow text-to-image host (FLUX.2 Klein, FLUX.1 Schnell, Krea 2, Qwen-Image,
 Z-Image, ...) speaks the same protocol, so one client drives them all. The models the
@@ -141,14 +142,16 @@ def load_settings(host_dir=NODE_DIR):
         weights = _path(host_dir, entry.get("weights_path"), f"models.{name}.weights_path", filename)
         weights_id = entry.get("weights_id") or model_id   # an edit model uses its base model's weights
         kind = entry.get("kind", "text_to_image")
-        if kind not in ("text_to_image", "edit", "upscale"):
-            raise WorkerError(f"models.{name}.kind in {filename} must be text_to_image, edit or upscale")
+        if kind not in ("text_to_image", "edit", "upscale", "video"):
+            raise WorkerError(f"models.{name}.kind in {filename} must be text_to_image, edit, upscale or video")
         default, allowed, lo, hi = _steps(name, entry, filename)
         specs[name] = {
             "name": name, "id": model_id, "engine": not entry.get("host_dir"), "kind": kind,
             "max_images": int(entry.get("max_images", 1)) if kind == "edit" else 0,
             "reference_token_limit": int(entry.get("reference_token_limit", 0)),   # 0: no budget
             "worker": entry.get("worker", True),   # false: run.exe has no worker mode (one run per image)
+            # true: run.exe --worker --keep_denoising keeps the denoising weights between images (Beta 8)
+            "keep_denoising": entry.get("keep_denoising", False) is True and entry.get("worker", True) is not False,
             "host_dir": host, "npu_files_path": npu, "extra_npu_files": extra_npu,
             "lora": entry.get("lora", True),        # false: the worker takes no LoRA
             # MOSS: the LoRAs set the steps and CFG; base_steps without such a LoRA. --steps is never passed.
@@ -313,20 +316,26 @@ class NPUWorker:
     instead (one_shot), with the same interface."""
 
     def __init__(self, spec, height, width, lora="none", lora_scale=None, comfy_models_dir=None,
-                 lora_stack=None, input_images=None):
+                 lora_stack=None, input_images=None, keep=True):
         self.spec = spec
         self.name = spec["name"]
         self.key = (spec["name"], spec["host_dir"], height, width, lora, lora_scale, comfy_models_dir,
-                    lora_stack)
+                    lora_stack, keep)
         self._lora_config = None
-        self.one_shot = spec.get("worker") is False
+        # A kept worker (Beta 8, keep_denoising in models.json) holds the denoising weights between
+        # images; keep=False runs one run.exe per image instead, as the VigenFlow server does.
+        self.kept = bool(spec.get("keep_denoising")) and keep
+        self.one_shot = spec.get("worker") is False or (spec.get("keep_denoising") and not keep)
         host_dir = spec["host_dir"]
         exe = os.path.join(host_dir, "run.exe")
         if not os.path.isfile(exe):
             raise WorkerError(f"{self.name}: run.exe not found in {host_dir}; the VigenFlow engine is not installed")
         self.upscale = spec["kind"] == "upscale"   # SeedVR2: one image, a square --upscaling_size
-        cmd = [exe] + ([] if self.one_shot else ["--mode", "performance", "--worker"]) + \
-              ([] if self.upscale else ["--height", str(height), "--width", str(width)])
+        mode = [] if self.one_shot else ["--worker", "--keep_denoising"] if self.kept else \
+            ["--mode", "performance", "--worker"]   # the last: a worker of an older engine (vigenflow_settings.json)
+        cmd = [exe] + mode + ([] if self.upscale else ["--height", str(height), "--width", str(width)])
+        if self.upscale and self.kept:   # the kept upscaler gets its square side at start-up, the image per request
+            cmd += ["--upscaling_size", str(height)]
         self._size = height
         if not self.upscale and spec.get("lora", True):   # SeedVR2 takes no LoRA
             if lora_stack:   # Load LoRA nodes: own list, one strength per LoRA, no --lora_scale
@@ -339,7 +348,7 @@ class NPUWorker:
                     cmd += ["--lora", lora]
                 if lora != "none" and lora_scale is not None:
                     cmd += ["--lora_scale", str(lora_scale)]
-        for image in () if self.one_shot else input_images or ():   # edit references (requests send them too)
+        for image in () if self.one_shot or self.kept else input_images or ():   # older workers: at start-up too
             cmd += ["--input_image", image]
         if spec["weights_path"]:
             cmd += ["--weights_path", spec["weights_path"]]
@@ -465,14 +474,19 @@ class NPUWorker:
         line, self._buf = self._buf.split(b"\n", 1)
         return line
 
-    def generate(self, prompt, seed, output, steps=None, should_cancel=None, input_images=None):
+    def generate(self, prompt, seed, output, steps=None, should_cancel=None, input_images=None, extra_args=()):
         """Runs one image, writes the PNG to `output`, returns the worker's reply (timings).
-        `should_cancel` is called about every 0.2 s while waiting; True kills the worker."""
+        `should_cancel` is called about every 0.2 s while waiting; True kills the worker.
+        extra_args: more run.exe options of a one-shot run (the video length and frame rate)."""
         if self.one_shot:
-            return self._generate_once(prompt, seed, output, steps, should_cancel, input_images)
+            return self._generate_once(prompt, seed, output, steps, should_cancel, input_images, extra_args)
         self._next_id += 1
-        request = {"id": self._next_id, "prompt": prompt, "seed": int(seed),
-                   "steps": int(steps or self.spec["steps"]), "output": os.path.abspath(output)}
+        started = time.time()
+        request = {"id": self._next_id, "seed": int(seed), "output": os.path.abspath(output)}
+        if prompt:   # the upscaler has none
+            request["prompt"] = prompt
+        if not self.spec.get("base_steps"):   # MOSS keeps the steps its LoRAs chose at start-up
+            request["steps"] = int(steps or self.spec["steps"])
         if input_images:
             request["input_image"] = [os.path.abspath(p) for p in input_images]
         self._tail = b""
@@ -491,23 +505,28 @@ class NPUWorker:
                 break
         if not reply.get("ok"):
             raise WorkerError(f"{self.name} NPU worker: {reply.get('error', 'request failed')}")
+        reply.setdefault("request_seconds", time.time() - started)
+        reply.setdefault("reused", self._next_id > 1)
         return reply
 
     _STAGE = re.compile(rb"(Vision Encoder|Text Encoder|VAE Encoder|Denoising|VAE Decoder): *100%\|[^|]*\| *"
                         rb"(\d+)/\d+ \[[^,\]]*, *([\d.]+)(s/it|it/s)")
 
-    def _generate_once(self, prompt, seed, output, steps, should_cancel, input_images):
-        """One run.exe for one image (no worker mode); timings from its progress bars and E2E line."""
+    def _generate_once(self, prompt, seed, output, steps, should_cancel, input_images, extra_args=()):
+        """One run.exe for one image or video (no worker mode); timings from its progress bars and E2E line."""
         self._next_id += 1
-        if self.upscale:
+        if self.spec["kind"] == "video":   # LTX-Video: --num_frames and --frame_rate instead of --steps
+            cmd = self._cmd + [f"--prompt={prompt}", "--seed", str(int(seed)), "--output", os.path.abspath(output)]
+        elif self.upscale:
             cmd = self._cmd + ["--seed", str(int(seed)), "--upscaling_size", str(self._size),
                                "--output", os.path.abspath(output)]
         else:
             cmd = self._cmd + [f"--prompt={prompt}", "--seed", str(int(seed)), "--output", os.path.abspath(output)]
             if not self.spec.get("base_steps"):   # MOSS: the LoRAs set steps and CFG together
                 cmd += ["--steps", str(int(steps or self.spec["steps"]))]
-        for image in input_images or ():
-            cmd += ["--input_image", os.path.abspath(image)]
+        if input_images:   # one --input_image followed by every path, as the VigenFlow server sends them
+            cmd += ["--input_image"] + [os.path.abspath(image) for image in input_images]
+        cmd += list(extra_args)
         self._tail = self._log = b""
         started = time.time()
         self.proc = subprocess.Popen(cmd, cwd=self._cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -594,19 +613,19 @@ _worker = None
 
 
 def get_worker(spec, height, width, lora="none", lora_scale=None, comfy_models_dir=None, lora_stack=None,
-               input_images=None):
+               input_images=None, keep=True):
     """Reuse the resident worker while its launch inputs match. Only one model is resident:
     the NPU runs one job at a time, so switching models stops the previous worker first.
     lora_stack: tuple of (absolute file, strength, extra loras.jsonc fields) from Load LoRA nodes;
     it replaces lora and lora_scale."""
     global _worker
-    key = (spec["name"], spec["host_dir"], height, width, lora, lora_scale, comfy_models_dir, lora_stack)
+    key = (spec["name"], spec["host_dir"], height, width, lora, lora_scale, comfy_models_dir, lora_stack, keep)
     with _lock:
         if _worker is not None and (_worker.key != key or not _worker.alive()):
             _worker.close()
             _worker = None
         if _worker is None:
-            _worker = NPUWorker(spec, height, width, lora, lora_scale, comfy_models_dir, lora_stack, input_images)
+            _worker = NPUWorker(spec, height, width, lora, lora_scale, comfy_models_dir, lora_stack, input_images, keep)
         return _worker
 
 

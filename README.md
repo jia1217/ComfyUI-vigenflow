@@ -1,6 +1,6 @@
 # ComfyUI-vigenflow
 
-Text-to-image, image editing and upscaling on the **AMD Ryzen AI NPU** in ComfyUI, on
+Text-to-image, image editing, upscaling and text-to-video on the **AMD Ryzen AI NPU** in ComfyUI, on
 **Ubuntu and Windows**, with the [VigenFlow](https://github.com/jia1217/vigenflow) engine.
 Everything runs on the NPU.
 
@@ -14,7 +14,7 @@ Everything runs on the NPU.
 | **Z-Image-Turbo** | `z-image-turbo` | 4 or 8 | 16.8 s (4 steps) | ✅ | ✅ |
 | **Qwen Image 2.1 Turbo** | `qwen-image-2.1-turbo` | 8 | 30.1 s | ✅ | ✅ |
 | **FLUX.3 image klein** | `flux3-image-klein` | 16 | 29.4 s | ✅ | ✅ |
-| **MOSS-Image-SFT** (new) | `moss-image-sft` | 4 | 12.6 s | ✅ | ✅ |
+| **MOSS-Image-SFT** | `moss-image-sft` | 4 | 12.6 s | ✅ | ✅ |
 
 ### ✏️ Image-to-Image (Editing and Upscaling)
 
@@ -25,6 +25,14 @@ Everything runs on the NPU.
 | **FLUX.3 image klein Edit** | `flux3-image-klein-edit` | 16 | 65.8 s | ✅ | ✅ |
 | **SeedVR2-3B** (upscaling) | `seedvr2-3B` | 1 | 5.3 s | ✅ | ✅ |
 
+### 🎬 Text-to-Video (new)
+
+| Model | Model ID | Denoising steps | Time per video | Windows | Ubuntu |
+| --- | --- | ---: | ---: | :---: | :---: |
+| **LTX-Video 2B** (0.9.8 distilled) | `ltx-video-2B` | 10 | 70.3 s (1216 × 704, 4 s) | ✅ | ✅ |
+
+A 768 × 512, 2-second video takes about 19 s. The video times are end to end on Ubuntu, from VigenFlow Beta 8.
+
 These are VigenFlow Beta 7 inference times for one 1024 × 1024 image on Ubuntu with a Ryzen AI 9 HX 370.
 Each table entry is the median of three runs and excludes model loading. Editing uses one reference image,
 and SeedVR2 upscales to 1024 × 1024. Only MOSS uses a LoRA (the default `turbo4`). Windows times may differ.
@@ -32,10 +40,12 @@ See [VigenFlow’s benchmark settings](https://github.com/jia1217/vigenflow/blob
 and [ComfyUI model loading behaviour](#behaviour).
 
 On Ubuntu and Windows the node uses the VigenFlow
-[Beta 7](https://github.com/jia1217/vigenflow/releases/tag/v0.2.0-beta.7) engine, which adds
-MOSS-Image-SFT and LoRAs for FLUX.3 image klein and its Edit model. On Ubuntu it also has a fix for
-FLUX.1-schnell (the same prompt, seed and settings could sometimes give a different image); the
-Windows FLUX.1-schnell program is the same as in Beta 6.
+[Beta 8](https://github.com/jia1217/vigenflow/releases/tag/v0.2.0-beta.8) engine, which adds
+LTX-Video 2B text-to-video (the new **VigenFlow: Text to Video (NPU)** node). On Ubuntu, Beta 8 also
+keeps a model's denoising weights loaded between images (the `keep_denoising` switch, on by
+default), so the next image with the same model, size and LoRAs starts much sooner: FLUX.2 16.4 s →
+8.4 s with the same prompt and 10.9 s with a new one, MOSS 20.6 → 13.4 s, Qwen-Image Edit 48.7 →
+39.9 s (wall time per image in ComfyUI at 1024 × 1024).
 
 ## Requirements
 
@@ -45,10 +55,11 @@ Windows FLUX.1-schnell program is the same as in Beta 6.
 | Processor | Ryzen AI with an XDNA 2 NPU | Ryzen AI with an XDNA 2 NPU |
 | NPU driver | AMD XRT with the amdxdna driver (`/dev/accel/accel0`) | AMD NPU driver ("NPU Compute Accelerator Device" in Device Manager) |
 | Libraries | Boost.ProgramOptions 1.83: `sudo apt install libboost-program-options1.83.0` | none: the release ships its DLLs |
-| VigenFlow engine | `vgf_0.2.0-beta.7_ubuntu_amd64.zip` (about 48 MB) | `vgf_0.2.0-beta.7_windows_amd64.zip` (about 52 MB) |
+| VigenFlow engine | `vgf_0.2.0-beta.8_ubuntu_amd64.zip` (about 52 MB) | `vgf_0.2.0-beta.8_windows_amd64.zip` (about 73 MB) |
+| Video (LTX-Video) | `ffmpeg` with H.264: `sudo apt install ffmpeg` | none: the release ships `ffmpeg.exe` |
 
 The node picks the engine for your system, downloads it from the VigenFlow release
-([Beta 7](https://github.com/jia1217/vigenflow/releases/tag/v0.2.0-beta.7)) on first use and
+([Beta 8](https://github.com/jia1217/vigenflow/releases/tag/v0.2.0-beta.8)) on first use and
 checks its SHA256. It also checks the NPU and libraries and says what is missing. Any ComfyUI
 install works: a git clone with a virtual environment, the Windows portable build or ComfyUI
 Desktop. ComfyUI's own PyTorch nodes can run on the CPU (`--cpu`); the VigenFlow nodes always use the NPU.
@@ -78,10 +89,12 @@ Desktop. ComfyUI's own PyTorch nodes can run on the CPU (`--cpu`); the VigenFlow
 
 3. Open http://127.0.0.1:8188, then **Templates → Extensions → ComfyUI-vigenflow** and choose
    **vigenflow_text_to_image** or **vigenflow_image_edit** (it edits ComfyUI's `input/example.png`;
-   add a Load Image node to Edit Prompt's `image_2` for a second reference) or **vigenflow_upscale**
+   add a Load Image node to Edit Prompt's `image_2` for a second reference), **vigenflow_upscale** or
+   **vigenflow_text_to_video** (an MP4 through ComfyUI's Save Video node)
    (or drag [`example_workflows/vigenflow_text_to_image.json`](example_workflows/vigenflow_text_to_image.json)
    onto the canvas), pick a model and click **Run**. The first image of each model downloads its
-   weights into `ComfyUI/models/vigenflow/<model>/` (8–27 GB; FLUX.3 11 GB; MOSS 16 GB plus a 1.2 GB LoRA; progress in the ComfyUI console).
+   weights into `ComfyUI/models/vigenflow/<model>/` (8–27 GB; FLUX.3 11 GB; MOSS 16 GB plus a 1.2 GB LoRA;
+   LTX-Video 18.6 GB; progress in the ComfyUI console).
    Already have the weights (for example the VigenFlow package's `all_model_weights`)? Set
    `weights_dir` in [`vigenflow_settings.json`](#settings-vigenflow_settingsjson-optional) first.
 
@@ -104,17 +117,20 @@ show correctly. With ComfyUI Desktop, restart the app instead.
 ## Model licenses
 
 Krea 2 Turbo (Krea 2 Community License), Qwen-Image 2.1 Turbo (Qwen Research License,
-research and evaluation only) and FLUX.3 image klein (FLUX Kommunity License: non-commercial, and
-commercial use of the images only below USD 5 million annual revenue) download only after you
-accept their terms. Read them on [Krea 2 Turbo](https://huggingface.co/krea/Krea-2-Turbo),
-[Qwen-Image 2.1 Turbo](https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo) and
-[FLUX.3 image klein](https://huggingface.co/black-forest-labs/flux-3-image-klein), then turn on
-**accept_license** on the Text to Image or Image Edit node (it means "I agree"; it is greyed out for
+research and evaluation only), FLUX.3 image klein (FLUX Kommunity License: non-commercial, and
+commercial use of the images only below USD 5 million annual revenue) and LTX-Video 2B (LTXV Open
+Weights License 0.X: companies with US$10 million or more in annual revenue need an agreement with
+Lightricks for commercial use) download only after you accept their terms. Read them on
+[Krea 2 Turbo](https://huggingface.co/krea/Krea-2-Turbo),
+[Qwen-Image 2.1 Turbo](https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo),
+[FLUX.3 image klein](https://huggingface.co/black-forest-labs/flux-3-image-klein) and
+[LTX-Video](https://huggingface.co/Lightricks/LTX-Video), then turn on
+**accept_license** on the Text to Image, Image Edit or Text to Video node (it means "I agree"; it is greyed out for
 models that do not need it). To accept once for every workflow instead, create
 `vigenflow_settings.json` in this folder and restart ComfyUI:
 
 ```json
-{ "accept_licenses": ["krea2_turbo", "qwen_image_2_1_turbo", "flux3_image_klein"] }
+{ "accept_licenses": ["krea2_turbo", "qwen_image_2_1_turbo", "flux3_image_klein", "ltx_video_2B"] }
 ```
 
 ## Nodes (category NPU)
@@ -123,6 +139,7 @@ models that do not need it). To accept once for every workflow instead, create
 |---|---|
 | **VigenFlow: Text to Image (NPU)** | Model, prompt, size, steps, seed and LoRA; returns the image and shows the runtimes |
 | **VigenFlow: Upscale (NPU)** | SeedVR2 3B: an image to a square `upscaling_size` (16–2048); the input is center-cropped to a square first |
+| **VigenFlow: Text to Video (NPU)** | LTX-Video 2B: prompt, `width` and `height` (256–1280, multiples of 32), `seconds` or `num_frames` (8k + 1, 9–121), `frame_rate` (1–60) and seed; returns a VIDEO for ComfyUI's Save Video node |
 | **VigenFlow: Image Edit (NPU)** | `edit_input` (or `references` / one `image` plus its own prompt box); the same controls |
 | **VigenFlow: Edit Prompt** | The edit prompt and its images in one node: connect a Load Image node (each reference its own node) to `image_1`–`image_4`; one wire to `edit_input`, and `image` (the first) for Compare Images |
 | **VigenFlow: Reference Images** | The edit images in one node: four load-image cells (click or drop an image on a cell; **upload images** takes several files in order), or pick from the `image_1`–`image_4` lists, and/or `images` from other nodes; one wire to `references`, and `image` (the first) for Compare Images |
@@ -136,7 +153,12 @@ models that do not need it). To accept once for every workflow instead, create
 **Size:** `aspect_ratio` (1:1, 4:3, 3:4, 3:2, 2:3, 16:9, 9:16) with sizes of that ratio, or
 `Custom` width and height (16–2048, multiples of 16; FLUX.3 64–2048).
 **Steps:** 0 uses the model's default (FLUX.2 4, FLUX.1 4, Krea 2 8, Qwen-Image 8, Z-Image 8,
-FLUX.3 16, MOSS 4, FLUX.2 Edit 4, Qwen-Image Edit 8, FLUX.3 Edit 16).
+FLUX.3 16, MOSS 4, FLUX.2 Edit 4, Qwen-Image Edit 8, FLUX.3 Edit 16). LTX-Video always uses 10.
+**keep_denoising** (Text to Image, Image Edit and Upscale; on by default): see [Behaviour](#behaviour).
+
+**Video length:** with `num_frames` at 0, `seconds` × `frame_rate` is rounded to the nearest 8k + 1
+frames, at most 121 (4 s at 30 fps). The default 1216 × 704, 121 frames takes about 70 s; 768 × 512
+for 2 s about 19 s. The video model takes no LoRA.
 
 **MOSS-Image-SFT** takes its steps and CFG from its LoRAs, so leave `steps` at 0:
 
@@ -213,12 +235,16 @@ Include a LoRA's trigger words in the prompt (they are printed in the console).
 
 ## Behaviour
 
-- One model runs at a time; the NPU takes one job. Each image starts the model's run.exe,
-  loads the model, generates and releases it, so the NPU and RAM are free between images.
-  Several generator nodes in a graph run one after another.
-- Loading adds time to every image: 15–30 s at 1024 for FLUX.2 on Ubuntu, 15–55 s depending on
-  the model on Windows. On Ubuntu the node uses run.exe's worker mode for most models; the Windows run.exe has
-  none, so there each image is one ordinary run (the same result).
+- One model runs at a time; the NPU takes one job. Several generator nodes in a graph run one
+  after another.
+- **keep_denoising on (the default, Ubuntu):** the model's run.exe keeps its denoising weights
+  loaded after an image, so the next image with the same model, size and LoRAs skips that loading
+  (and, with the same prompt, the text encoder too). It holds about 5–15 GB of RAM until you use
+  another model, size or LoRA choice, turn the switch off, or stop ComfyUI. All models except
+  FLUX.3 image klein Edit and LTX-Video support it; the image is the same as with the switch off.
+- **keep_denoising off, and on Windows:** each image starts the model's run.exe, loads the model,
+  generates and releases it, so the NPU and RAM are free between images. Loading adds time to
+  every image: 8–10 s at 1024 for FLUX.2 on Ubuntu, 15–55 s depending on the model on Windows.
 - Windows: the first time a model's weights are opened, Microsoft Defender may scan them, which
   can make that first load take minutes. Later loads are normal.
 - Another NPU job (for example the VigenFlow server or Studio) can make the run fail
@@ -227,7 +253,8 @@ Include a LoRA's trigger words in the prompt (they are printed in the console).
 - Cancel in ComfyUI stops the run or the download.
 - Peak RAM of the model process is printed for each image: about 8 GB for FLUX.2, up to 18 GB
   for Krea 2.
-- On Ubuntu, FLUX.3, MOSS, Qwen-Image Edit and SeedVR2 also use one ordinary run per image.
+- FLUX.3 image klein Edit and LTX-Video always use one run per image or video.
+- LTX-Video needs `ffmpeg` on Ubuntu (`sudo apt install ffmpeg`); the node says so if it is missing.
 
 ## Settings (`vigenflow_settings.json`, optional)
 
@@ -249,15 +276,15 @@ Paths are absolute or relative to this folder. On Windows write them with `/` or
 Restart ComfyUI after changing this file.
 
 **Without internet access**, download the engine zip for your system from the release
-([Beta 7](https://github.com/jia1217/vigenflow/releases/tag/v0.2.0-beta.7)) on another computer and
+([Beta 8](https://github.com/jia1217/vigenflow/releases/tag/v0.2.0-beta.8)) on another computer and
 install it from that copy (the SHA256 is still checked):
 
 ```bash
-VIGENFLOW_ENGINE_ZIP=/path/to/vgf_0.2.0-beta.7_ubuntu_amd64.zip python install.py
+VIGENFLOW_ENGINE_ZIP=/path/to/vgf_0.2.0-beta.8_ubuntu_amd64.zip python install.py
 ```
 
 ```powershell
-$env:VIGENFLOW_ENGINE_ZIP = "C:\Downloads\vgf_0.2.0-beta.7_windows_amd64.zip"; python install.py
+$env:VIGENFLOW_ENGINE_ZIP = "C:\Downloads\vgf_0.2.0-beta.8_windows_amd64.zip"; python install.py
 ```
 
 ## Test without ComfyUI
@@ -279,6 +306,7 @@ The ComfyUI-vigenflow source code is licensed under the [Apache License 2.0](LIC
 
 Model weights are **not** covered by this license. Each model and LoRA keeps its original
 license; Krea 2 Turbo (Krea 2 Community License, limited commercial use), Qwen-Image 2.1 Turbo
-(Qwen Research License, research and evaluation only) and FLUX.3 image klein (FLUX Kommunity
-License, non-commercial with limited commercial use of outputs) are not Apache 2.0. See VigenFlow's
+(Qwen Research License, research and evaluation only), FLUX.3 image klein (FLUX Kommunity
+License, non-commercial with limited commercial use of outputs) and LTX-Video 2B (LTXV Open Weights
+License 0.X) are not Apache 2.0. See VigenFlow's
 [MODEL_LICENSES.md](https://github.com/jia1217/vigenflow/blob/main/MODEL_LICENSES.md) for each model.
