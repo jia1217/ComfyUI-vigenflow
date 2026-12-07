@@ -1,12 +1,13 @@
 """Gets what the node needs on first use, so users only clone this repo:
 
 - the VigenFlow engine: the pinned release zip from GitHub (models.json "engine"), checked
-  against its SHA256, of which only the text-to-image workers (exe_models/<id>/), their NPU
-  files and the weights downloader (prepare/) are unpacked into engine/<version>/;
+  against its SHA256, of which only the workers of the models in models.json (exe_models/<id>/:
+  image, editing, upscaling and video), their NPU files and the weights downloader (prepare/)
+  are unpacked into engine/<version>/;
 - a model's weights: the release's prepare_base.exe downloads the pre-packed NPU weights from
   Hugging Face into ComfyUI/models/vigenflow/<id>/ the first time that model is used. Krea 2,
-  Qwen-Image and FLUX.3 weights are under their own licenses and download only after the user accepts them
-  in vigenflow_settings.json.
+  Qwen-Image, FLUX.3 and LTX-Video weights are under their own licenses and download only after the
+  user accepts them (the node's accept_license switch, or accept_licenses in vigenflow_settings.json).
 
 No ComfyUI imports here. Set VIGENFLOW_ENGINE_ZIP to a local copy of the release zip to install
 without downloading it (the SHA256 is still checked).
