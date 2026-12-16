@@ -3,7 +3,7 @@ import { api } from "../../scripts/api.js";
 
 const widgetName = "vigenflow_denoising_runtime";
 const lineHeight = 20;   // runtime lines; the box grows with their number (4 or 5)
-const generatorNodes = new Set(["VigenFlowTextToImage", "VigenFlowImageEdit", "VigenFlowUpscale", "Flux2KleinNPU"]);
+const generatorNodes = new Set(["VigenFlowTextToImage", "VigenFlowImageEdit", "VigenFlowUpscale", "VigenFlowTextToVideo", "Flux2KleinNPU"]);
 const sizeNodes = new Set([...generatorNodes, "VigenFlowImageSize", "VigenFlowEditSize"]);
 const CUSTOM = "Custom";
 const INPUT_IMAGE = "Input image";   // removed edit size choice; saved edit nodes are converted
@@ -251,11 +251,34 @@ async function fetchLicenses() {
     }
 }
 
-function updateLicenseWidget(node) {
+function updateModelWidgets(node, changed = false) {
     const accept = findWidget(node, "accept_license");
     const model = findWidget(node, "model");
-    if (!accept || !model || !modelLicenses) return;
-    accept.disabled = !modelLicenses[model.value];
+    if (!accept || !model) return;
+    if (changed && node.vigenflowModel !== model.value) {
+        accept.value = false;  // Consent for one model does not carry over to another.
+        if (node.type === "VigenFlowTextToVideo") {
+            const h3 = model.value === "MiniMax H3";
+            const width = findWidget(node, "width"), height = findWidget(node, "height");
+            if (h3 && Math.max(width.value, height.value) > 1024) {
+                [width.value, height.value] = width.value >= height.value ? [1024, 576] : [576, 1024];
+            }
+            findWidget(node, "frame_rate").value = h3 ? 24 : 30;
+            findWidget(node, "seconds").value = h3 ? 5 : 4;
+            findWidget(node, "num_frames").value = 0;
+        }
+    }
+    node.vigenflowModel = model.value;
+    if (modelLicenses) accept.disabled = !modelLicenses[model.value];
+    if (node.type === "VigenFlowTextToVideo") {
+        const h3 = model.value === "MiniMax H3";
+        findWidget(node, "frame_rate").disabled = h3;
+        for (const name of ["sound", "music"]) {
+            const field = findWidget(node, name);
+            if (field) field.hidden = !h3 && !field.value;
+        }
+        node.setSize([node.size[0], node.computeSize()[1]]);
+    }
     node.setDirtyCanvas(true, true);
 }
 
@@ -552,10 +575,10 @@ app.registerExtension({
                 const callback = model.callback;
                 model.callback = (...cbArgs) => {
                     const value = callback?.apply(model, cbArgs);
-                    updateLicenseWidget(this);
+                    updateModelWidgets(this, !app.configuringGraph);
                     return value;
                 };
-                updateLicenseWidget(this);
+                updateModelWidgets(this);
             }
             for (const name of ["aspect_ratio", "match_input", "keep_ratio", "size", "width", "height",
                                 "size_from_image"]) {
@@ -578,7 +601,7 @@ app.registerExtension({
         nodeType.prototype.onConfigure = function (info) {
             onConfigure?.call(this, info);
             migrateOldValues(this, info);
-            updateLicenseWidget(this);
+            updateModelWidgets(this);
             if (nodeData.name === "VigenFlowTextToImage") {
                 this.properties.vigenflow_layout = LAYOUT;
                 const latent = this.findInputSlot("latent_size");   // removed input of older graphs

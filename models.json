@@ -1,16 +1,16 @@
 {
   "engine": {
-    "version": "0.2.0-beta.8",
-    "url": "https://github.com/jia1217/vigenflow/releases/download/v0.2.0-beta.8/vgf_0.2.0-beta.8_ubuntu_amd64.zip",
-    "sha256": "7457c380525578c88cbde25fa80dd15dc025277e2b6577b7701e88eb22d88c50",
-    "archive_root": "vgf_0.2.0-beta.8_ubuntu_amd64"
+    "version": "0.2.2",
+    "url": "https://github.com/jia1217/vigenflow/releases/download/v0.2.2/vgf_0.2.2_ubuntu_amd64.zip",
+    "sha256": "c868299b2967550df3cea30a1820a1f6ab34f9462b29dcdab18140c086a03766",
+    "archive_root": "vgf_0.2.2_ubuntu_amd64"
   },
   "windows": {
     "engine": {
-      "version": "0.2.0-beta.8",
-      "url": "https://github.com/jia1217/vigenflow/releases/download/v0.2.0-beta.8/vgf_0.2.0-beta.8_windows_amd64.zip",
-      "sha256": "6e87737612e25493daf2c84a34957f9de098121fdf56a93fbac9d904db09a92f",
-      "archive_root": "vgf_0.2.0-beta.8_windows_amd64"
+      "version": "0.2.2",
+      "url": "https://github.com/jia1217/vigenflow/releases/download/v0.2.2/vgf_0.2.2_windows_amd64.zip",
+      "sha256": "7164609a30cad6ba2b613e08d07887f2fca7362cb35f14b209cecdb2638f2ad7",
+      "archive_root": "vgf_0.2.2_windows_amd64"
     },
     "models": {
       "FLUX.2 Klein 4B": {
@@ -44,6 +44,12 @@
         "worker": false
       },
       "MOSS-Image-SFT": {
+        "worker": false
+      },
+      "Ideogram 4.6 dev": {
+        "worker": false
+      },
+      "Ideogram 4.6 dev Edit": {
         "worker": false
       }
     }
@@ -197,6 +203,69 @@
       "license": {
         "name": "LTXV Open Weights License 0.X (commercial use by companies with US$10 million or more in annual revenue needs an agreement with Lightricks)",
         "url": "https://huggingface.co/Lightricks/LTX-Video"
+      }
+    },
+    "Ideogram 4.6 dev": {
+      "id": "ideogram_4_6_dev",
+      "npu_files": "all_npu_files/ideogram_4_6_dev",
+      "extra_npu_files": [
+        "all_npu_files/flux2_klein_4B",
+        "server_running/exe_models/flux2_klein_4B_edit"
+      ],
+      "steps": 12,
+      "allowed_steps": [
+        1,
+        4,
+        8,
+        12
+      ],
+      "min_size": 256,
+      "lora": false,
+      "keep_denoising": true,
+      "license": {
+        "name": "Ideogram Non-Commercial Model Agreement",
+        "url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev"
+      }
+    },
+    "Ideogram 4.6 dev Edit": {
+      "id": "ideogram_4_6_dev",
+      "npu_files": "all_npu_files/ideogram_4_6_dev",
+      "extra_npu_files": [
+        "all_npu_files/flux2_klein_4B",
+        "server_running/exe_models/flux2_klein_4B_edit"
+      ],
+      "steps": 12,
+      "allowed_steps": [
+        1,
+        4,
+        8,
+        12
+      ],
+      "min_size": 256,
+      "lora": false,
+      "keep_denoising": true,
+      "license": {
+        "name": "Ideogram Non-Commercial Model Agreement",
+        "url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev"
+      },
+      "kind": "edit",
+      "max_images": 10,
+      "reference_token_limit": 20480,
+      "reference_preparation": "ideogram"
+    },
+    "MiniMax H3": {
+      "id": "minimax_h3",
+      "kind": "video",
+      "npu_files": "all_npu_files/minimax_h3",
+      "worker": false,
+      "lora": false,
+      "steps": 4,
+      "allowed_steps": [
+        4
+      ],
+      "license": {
+        "name": "MiniMax H3 Community License (check territory restrictions before use)",
+        "url": "https://huggingface.co/MiniMaxAI/MiniMax-H3"
       }
     }
   }

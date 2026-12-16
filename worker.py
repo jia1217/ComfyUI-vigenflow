@@ -133,7 +133,7 @@ def load_settings(host_dir=NODE_DIR):
             host = _path(host_dir, entry["host_dir"], f"models.{name}.host_dir", filename)
             npu = _path(host_dir, entry.get("npu_files_path"), f"models.{name}.npu_files_path", filename)
         elif model_id:                # a model of the engine release
-            host = os.path.join(engine["dir"], "exe_models", model_id)
+            host = os.path.join(engine["dir"], "server_running", "exe_models", model_id)
             npu = os.path.normpath(os.path.join(engine["dir"], entry["npu_files"])) if entry.get("npu_files") else None
         else:
             raise WorkerError(f"models.{name} in {filename} needs an id (engine model) or a host_dir")
@@ -474,15 +474,20 @@ class NPUWorker:
         line, self._buf = self._buf.split(b"\n", 1)
         return line
 
-    def generate(self, prompt, seed, output, steps=None, should_cancel=None, input_images=None, extra_args=()):
+    def generate(self, prompt, seed, output, steps=None, should_cancel=None, input_images=None, extra_args=(),
+                 preview_path=None):
         """Runs one image, writes the PNG to `output`, returns the worker's reply (timings).
         `should_cancel` is called about every 0.2 s while waiting; True kills the worker.
         extra_args: more run.exe options of a one-shot run (the video length and frame rate)."""
         if self.one_shot:
+            if preview_path:
+                extra_args = [*extra_args, "--preview", preview_path, "--preview_size", "512"]
             return self._generate_once(prompt, seed, output, steps, should_cancel, input_images, extra_args)
         self._next_id += 1
         started = time.time()
         request = {"id": self._next_id, "seed": int(seed), "output": os.path.abspath(output)}
+        if preview_path:
+            request["preview"] = {"path": preview_path, "interval": 1, "size": 512}
         if prompt:   # the upscaler has none
             request["prompt"] = prompt
         if not self.spec.get("base_steps"):   # MOSS keeps the steps its LoRAs chose at start-up
@@ -501,7 +506,8 @@ class NPUWorker:
                 reply = json.loads(line)
             except ValueError:
                 continue
-            if isinstance(reply, dict) and reply.get("id") == request["id"]:
+            # Preview events carry the same id as the final reply.
+            if isinstance(reply, dict) and reply.get("id") == request["id"] and "event" not in reply:
                 break
         if not reply.get("ok"):
             raise WorkerError(f"{self.name} NPU worker: {reply.get('error', 'request failed')}")
@@ -515,7 +521,7 @@ class NPUWorker:
     def _generate_once(self, prompt, seed, output, steps, should_cancel, input_images, extra_args=()):
         """One run.exe for one image or video (no worker mode); timings from its progress bars and E2E line."""
         self._next_id += 1
-        if self.spec["kind"] == "video":   # LTX-Video: --num_frames and --frame_rate instead of --steps
+        if self.spec["kind"] == "video":   # Video uses --num_frames and --frame_rate instead of --steps
             cmd = self._cmd + [f"--prompt={prompt}", "--seed", str(int(seed)), "--output", os.path.abspath(output)]
         elif self.upscale:
             cmd = self._cmd + ["--seed", str(int(seed)), "--upscaling_size", str(self._size),
