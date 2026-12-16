@@ -23,7 +23,7 @@ def main():
         print(f"[VigenFlow] Engine not installed: {exc}\n[VigenFlow] It is retried when the node is first used.")
         return
     settings = installer.npu_worker.load_settings()
-    exe = os.path.join(settings["engine"]["dir"], "exe_models", "flux2_klein_4B", "run.exe")
+    exe = os.path.join(settings["engine"]["dir"], "server_running", "exe_models", "flux2_klein_4B", "run.exe")
     missing = installer.missing_libraries(exe)
     if missing:
         print("[VigenFlow] Install these libraries before generating:", *missing, sep="\n  ")

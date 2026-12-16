@@ -42,6 +42,9 @@ KEEP_DENOISING = ("BOOLEAN", {
                "another model, size or LoRA choice, or this switch off). Off: the model is freed after every image."})
 
 
+LIVE_PREVIEW = ("BOOLEAN", {"default": True, "tooltip": "Show a rough image after each denoising step."})
+
+
 def _interrupted():
     return model_management is not None and model_management.processing_interrupted()
 
@@ -136,22 +139,25 @@ def _size_box(image_size):
 INPUT_LIMITS = ["Auto", "512", "1024", "2048"]   # the VigenFlow Studio's "Input limit"
 
 
-def _aligned(width, height, factor):
+def _aligned(width, height, factor, patch):
     w, h = max(1, round(width * factor)), max(1, round(height * factor))
+    if patch == 32:   # Ideogram resizes the full frame to the reference grid, without cropping.
+        size = max(256, w // patch * patch), max(256, h // patch * patch)
+        return size, size
     return (w, h), (max(16, w // 16 * 16), max(16, h // 16 * 16))
 
 
-def _reference_plan(sizes, limit, budget):
+def _reference_plan(sizes, limit, budget, patch=16):
     """Each reference's (scaled, sent) size, as the VigenFlow Studio plans them: its own shape,
     scaled down only when the long edge is over the limit (Auto = 2048), sides rounded down to
-    multiples of 16. With Auto and a model token budget (16x16 blocks), larger references are
+    multiples of the model patch size. With Auto and a token budget, larger references are
     reduced first until the total fits."""
     long_edge = 2048 if limit == "Auto" else int(limit)
-    full = [_aligned(w, h, min(1.0, long_edge / max(w, h))) for w, h in sizes]
-    tokens = lambda plan: sum((tw // 16) * (th // 16) for _, (tw, th) in plan)
+    full = [_aligned(w, h, min(1.0, long_edge / max(w, h)), patch) for w, h in sizes]
+    tokens = lambda plan: sum((tw // patch) * (th // patch) for _, (tw, th) in plan)
     if limit != "Auto" or not budget or tokens(full) <= budget:
         return full
-    plan_at = lambda area: [_aligned(w, h, min(1.0, (area / (w * h)) ** 0.5)) for (w, h), _ in full]
+    plan_at = lambda area: [_aligned(w, h, min(1.0, (area / (w * h)) ** 0.5), patch) for (w, h), _ in full]
     lower, upper = 0.0, float(max(w * h for (w, h), _ in full))
     for _ in range(24):
         middle = (lower + upper) / 2
@@ -196,10 +202,13 @@ def _prepare_references(images, folder, limit="Auto", budget=0, preparation=""):
     for tensor in images:
         array = (tensor[0].clamp(0, 1).cpu().numpy() * 255.0 + 0.5).astype(np.uint8)
         pictures.append(Image.fromarray(array[..., :3]).convert("RGB"))
-    plan = _reference_plan([im.size for im in pictures], limit, budget)
+    patch = 32 if preparation == "ideogram" else 16
+    plan = _reference_plan([im.size for im in pictures], limit, budget, patch)
+    if budget and sum((w // patch) * (h // patch) for _, (w, h) in plan) > budget:
+        raise ValueError(f"References exceed the {budget} token limit. Set input_limit to Auto or use fewer images.")
     paths, tokens, lines = [], 0, []
     for i, (im, ((w, h), (tw, th))) in enumerate(zip(pictures, plan), 1):
-        sent = (tw // 16) * (th // 16)
+        sent = (tw // patch) * (th // patch)
         size = f"{im.size[0]} × {im.size[1]}"
         used = ""
         if preparation == "flux3":   # the worker resizes it again: show that size and its tokens
@@ -248,7 +257,7 @@ def _size_from_latent(latent):
 
 
 def _accept_license_input(models):
-    """The "I agree" switch for models whose weights have their own license (Krea 2, Qwen-Image, FLUX.3, LTX-Video)."""
+    """The "I agree" switch for models whose weights have their own license."""
     host = npu_worker.default_host_dir()
     licensed = [npu_worker.model_spec(host, m) for m in models if npu_worker.model_spec(host, m).get("license")]
     terms = "; ".join(f"{s['name']}: {s['license']['name']}, {s['license']['url']}" for s in licensed)
@@ -334,7 +343,7 @@ def _resolve_lora_stack(spec, model, stack):
 
 def run_text_to_image(model, prompt, seed, steps, width, height, lora, lora_scale, keep_loaded,
                       lora_file="", unique_id=None, latent_size=None, lora_stack=None, input_images=None,
-                      input_limit="Auto", accept_license=False):
+                      input_limit="Auto", accept_license=False, live_preview=True):
     """keep_loaded: the keep_denoising switch. Only models with a kept worker (keep_denoising in
     models.json) stay loaded; the others are released after every image."""
     if not prompt.strip():
@@ -349,6 +358,8 @@ def run_text_to_image(model, prompt, seed, steps, width, height, lora, lora_scal
     spec = npu_worker.model_spec(host, model)
     if min(width, height) < spec["min_size"]:
         raise ValueError(f"{model} makes images from {spec['min_size']} to 2048 pixels per side")
+    if spec["id"] == "ideogram_4_6_dev" and max(width, height) > 6 * min(width, height):
+        raise ValueError("Ideogram supports aspect ratios up to 6:1")
     if not spec["lora"] and (lora_stack or lora_file.strip() or lora not in ("none", "config default")):
         raise ValueError(f"{model} takes no LoRA yet; set lora to none and disconnect Load LoRA nodes")
     images = list(input_images or [])
@@ -372,10 +383,10 @@ def run_text_to_image(model, prompt, seed, steps, width, height, lora, lora_scal
 
     tmp_dir = folder_paths.get_temp_directory() if folder_paths else tempfile.gettempdir()
     os.makedirs(tmp_dir, exist_ok=True)
-    png = os.path.join(tmp_dir, f"vigenflow_npu_{uuid.uuid4().hex}.png")
-    refs, ref_tokens, ref_lines = [], 0, []
+    work = tempfile.TemporaryDirectory(prefix="vigenflow_npu_", dir=tmp_dir)
+    png = os.path.join(work.name, "output.png")
     try:
-        refs, ref_tokens, ref_lines = _prepare_references(images, tmp_dir, input_limit, spec["reference_token_limit"],
+        refs, ref_tokens, ref_lines = _prepare_references(images, work.name, input_limit, spec["reference_token_limit"],
                                                           spec["reference_preparation"])
         if lora == "config default":   # no --lora: the host merges the enabled entries with their own scales
             lora, scale = None, None
@@ -415,9 +426,26 @@ def run_text_to_image(model, prompt, seed, steps, width, height, lora, lora_scal
                 PromptServer.instance.send_progress_text(
                     f"{model}: {text}\nNPU worker RAM: {now:.1f} GB (peak {peak:.1f} GB)", unique_id)
 
+        # Kept and one-shot workers both rename completed JPEGs into this request's directory.
+        preview = os.path.join(work.name, "preview.jpg") if show and live_preview and spec["engine"] and steps > 1 else None
+        last_preview = 0
         first = w.requests_sent == 0   # the model loads during the first request
 
         def tick():
+            nonlocal last_preview
+            if preview:
+                for step in range(steps - 1, last_preview, -1):
+                    path = os.path.join(work.name, f"preview_{step}.jpg")
+                    if not os.path.isfile(path):
+                        continue
+                    last_preview = step
+                    try:
+                        with Image.open(path) as image:
+                            frame = image.convert("RGB")
+                    except OSError:
+                        break
+                    bar.update_absolute(1 + step, total, preview=("JPEG", frame, None))
+                    break
             if show and time.time() - last[0] >= 0.5:
                 last[0] = time.time()
                 stage, done, count = w.progress() or ("", 0, 0)   # newest finished step
@@ -437,7 +465,7 @@ def run_text_to_image(model, prompt, seed, steps, width, height, lora, lora_scal
         try:
             if not w.one_shot:   # a worker prints them once at start-up; a normal run prints them itself
                 print(f"H = {height}\nW = {width}\nPrompt = {prompt}", file=sys.stderr, flush=True)
-            reply = w.generate(prompt, seed, png, steps, should_cancel=tick, input_images=refs)
+            reply = w.generate(prompt, seed, png, steps, should_cancel=tick, input_images=refs, preview_path=preview)
             ram_now, ram_peak = w.memory_gb()   # before a one-shot worker is released
         except npu_worker.Cancelled:
             npu_worker.release_worker()
@@ -447,9 +475,7 @@ def run_text_to_image(model, prompt, seed, steps, width, height, lora, lora_scal
         with Image.open(png) as im:
             pixels = np.asarray(im.convert("RGB"), dtype=np.float32) / 255.0
     finally:
-        for path in [png] + refs:
-            if os.path.exists(path):
-                os.remove(path)
+        work.cleanup()
         if not keep_loaded:
             npu_worker.release_worker()
 
@@ -548,6 +574,7 @@ class VigenFlowTextToImage:
                 "image_size": ("VIGENFLOW_SIZE", {"tooltip": "Connect VigenFlow: Image Size; replaces aspect_ratio, "
                                                              "size, width and height."}),
                 "lora_stack": optional["lora_stack"],
+                "live_preview": LIVE_PREVIEW,
             },
         }
 
@@ -558,7 +585,7 @@ class VigenFlowTextToImage:
 
     def generate(self, model, prompt, aspect_ratio, size, width, height, steps, seed, lora, lora_scale,
                  lora_file, keep_loaded=False, unique_id=None, lora_stack=None, prompt_text=None, image_size=None,
-                 accept_license=False, keep_denoising=True):
+                 accept_license=False, keep_denoising=True, live_preview=True):
         if image_size is not None:
             width, height = _size_box(image_size)[:2]
         else:
@@ -566,12 +593,13 @@ class VigenFlowTextToImage:
         if prompt_text is not None:
             prompt = prompt_text
         return run_text_to_image(model, prompt, seed, steps, width, height, lora, lora_scale,
-                                 keep_denoising, lora_file, unique_id, None, lora_stack, accept_license=accept_license)
+                                 keep_denoising, lora_file, unique_id, None, lora_stack,
+                                 accept_license=accept_license, live_preview=live_preview)
 
 
 class VigenFlowImageEdit:
     """Prompt + reference images -> image with a VigenFlow edit model (FLUX.2 Klein 4B Edit: 1-4
-    references; Qwen-Image 2.1 Turbo Edit and FLUX.3 image klein Edit: 1-10). Text encoder, reference encoder, denoising and VAE
+    references; Qwen-Image, FLUX.3 and Ideogram Edit: 1-10). Text encoder, reference encoder, denoising and VAE
     decode run in its run.exe."""
 
     @classmethod
@@ -600,7 +628,7 @@ class VigenFlowImageEdit:
                     "default": "Auto",
                     "tooltip": "References keep their own size; this only scales down those whose long edge is "
                                "larger. Auto = 2048 and within the model's reference token budget (larger "
-                               "references first). Smaller is faster: each 16x16 block is one token."}),
+                               "references first). Each token is 32x32 for Ideogram and 16x16 otherwise."}),
                 "size_from_image": SIZE_FROM_IMAGE,
                 "accept_license": _accept_license_input(models),
                 "keep_denoising": KEEP_DENOISING,
@@ -615,6 +643,7 @@ class VigenFlowImageEdit:
                 "image_size": ("VIGENFLOW_SIZE", {"tooltip": "Connect VigenFlow: Edit Output Size (or Image Size); "
                                                              "replaces the size controls."}),
                 "lora_stack": _optional_inputs()["lora_stack"],
+                "live_preview": LIVE_PREVIEW,
             },
         }
 
@@ -626,7 +655,7 @@ class VigenFlowImageEdit:
     def edit(self, model, prompt, aspect_ratio, size, width, height, keep_ratio, match_input, steps, seed,
              lora, lora_scale, lora_file, input_limit="Auto", size_from_image=1, accept_license=False,
              keep_denoising=True, unique_id=None, lora_stack=None,
-             prompt_text=None, image_size=None, references=None, image=None, edit_input=None):
+             prompt_text=None, image_size=None, references=None, image=None, edit_input=None, live_preview=True):
         images = (list(edit_input["images"]) if edit_input is not None else []) + \
                  ([image[i:i + 1] for i in range(image.shape[0])] if image is not None else []) + list(references or [])
         if not images:
@@ -646,7 +675,7 @@ class VigenFlowImageEdit:
         if edit_input is not None:
             prompt = edit_input["prompt"]
         return run_text_to_image(model, prompt, seed, steps, width, height, lora, lora_scale, keep_denoising,
-                                 lora_file, unique_id, None, lora_stack, images, input_limit, accept_license)
+                                 lora_file, unique_id, None, lora_stack, images, input_limit, accept_license, live_preview)
 
 
 class VigenFlowUpscale:
@@ -739,9 +768,37 @@ def _frames(seconds, frame_rate):
     return 8 * k + 1
 
 
+def _video_frames(h3, width, height, seconds, num_frames, frame_rate):
+    max_side = 1024 if h3 else 1280
+    if width % 32 or height % 32 or min(width, height) < 256 or max(width, height) > max_side:
+        raise ValueError(f"width and height must be 256 to {max_side} and multiples of 32")
+    if not h3:
+        if num_frames and (num_frames % 8 != 1 or not 9 <= num_frames <= 121):
+            raise ValueError("LTX-Video num_frames must be 8k + 1 from 9 to 121 (or 0 to use seconds)")
+        return num_frames or _frames(seconds, frame_rate)
+
+    if frame_rate != 24:
+        raise ValueError("MiniMax H3 requires 24 fps")
+    # Match VigenFlow's 17k + 5 rounding and its NPU video token limit at this resolution.
+    requested = num_frames or int(seconds * frame_rate + 0.5)
+    k = (requested - 5 + 16) // 17
+    max_k = min(20, (67536 // ((width // 32) * (height // 32)) - 2) // 5)
+    if not 7 <= k <= max_k:
+        raise ValueError(f"MiniMax H3 needs 124 to {17 * max_k + 5} frames at {width} × {height} (24 fps)")
+    return 17 * k + 5
+
+
+def _video_frame(image, folder, name):
+    if image.shape[0] != 1:
+        raise ValueError(f"{name} needs a single image")
+    path = os.path.join(folder, name + ".png")
+    pixels = (image[0, ..., :3].clamp(0, 1).cpu().numpy() * 255.0 + 0.5).astype(np.uint8)
+    Image.fromarray(pixels).save(path)
+    return path
+
+
 class VigenFlowTextToVideo:
-    """Prompt -> MP4 video with a VigenFlow video model (LTX-Video 2B 0.9.8 distilled), on the NPU.
-    One run.exe per video; it needs ffmpeg (with libx264) to write the MP4."""
+    """Prompt and optional images to an MP4 with LTX-Video 2B or MiniMax H3."""
 
     @classmethod
     def INPUT_TYPES(cls):
@@ -751,22 +808,29 @@ class VigenFlowTextToVideo:
             "required": {
                 "model": (models, {"default": models[0] if models else None,
                                    "tooltip": "VigenFlow video models (models.json); the engine and weights "
-                                              "(18.6 GB for LTX-Video) download on first use"}),
+                                              "(20 GB for LTX-Video, about 80 GB free for MiniMax H3) install on first use"}),
                 "prompt": ("STRING", {"multiline": True, "default": "a penguin walking on the beach",
                                       "tooltip": "Describe the video; a connected prompt_text replaces it"}),
                 "width": ("INT", {"default": 1216, "min": 256, "max": 1280, "step": 32}),
                 "height": ("INT", {"default": 704, "min": 256, "max": 1280, "step": 32}),
                 "seconds": ("FLOAT", {"default": 4.0, "min": 0.1, "max": 121.0, "step": 0.5,
-                                      "tooltip": "Length; rounded to the nearest 8k + 1 frames (9 to 121) at "
-                                                 "frame_rate. Ignored when num_frames is not 0."}),
-                "num_frames": ("INT", {"default": 0, "min": 0, "max": 121,
-                                       "tooltip": "0 = from seconds; otherwise 8k + 1 frames, 9 to 121"}),
+                                      "tooltip": "Video duration when num_frames is 0. MiniMax H3 uses 24 fps "
+                                                 "and rounds up to the next 17k + 5 frame count."}),
+                "num_frames": ("INT", {"default": 0, "min": 0, "max": 345,
+                                       "tooltip": "0 = from seconds. LTX uses 8k + 1 (9–121). MiniMax H3 uses "
+                                                  "17k + 5 (124–345, fewer at larger resolutions)."}),
                 "frame_rate": ("INT", {"default": 30, "min": 1, "max": 60}),
                 "seed": ("INT", {"default": 42, "min": 0, "max": 2**31 - 1}),
                 "accept_license": _accept_license_input(models),
             },
             "hidden": {"unique_id": "UNIQUE_ID"},
-            "optional": {"prompt_text": _optional_inputs()["prompt_text"]},
+            "optional": {
+                "prompt_text": _optional_inputs()["prompt_text"],
+                "first_image": ("IMAGE", {"tooltip": "Start the video from this image."}),
+                "last_image": ("IMAGE", {"tooltip": "End the video on this image (MiniMax H3 only)."}),
+                "sound": ("STRING", {"default": "", "tooltip": "MiniMax H3 sound effects or ambience."}),
+                "music": ("STRING", {"default": "", "tooltip": "MiniMax H3 background music."}),
+            },
         }
 
     RETURN_TYPES = ("VIDEO",)
@@ -775,22 +839,29 @@ class VigenFlowTextToVideo:
     CATEGORY = "NPU"
 
     def generate(self, model, prompt, width, height, seconds, num_frames, frame_rate, seed,
-                 accept_license=False, unique_id=None, prompt_text=None):
+                 accept_license=False, unique_id=None, prompt_text=None, first_image=None, last_image=None,
+                 sound="", music=""):
         if VideoFromFile is None:
             raise RuntimeError("This ComfyUI has no VIDEO type; update ComfyUI to use the video node")
         if prompt_text is not None:
             prompt = prompt_text
         if not prompt.strip():
             raise ValueError("prompt is empty")
-        if width % 32 or height % 32 or not (256 <= width <= 1280 and 256 <= height <= 1280):
-            raise ValueError("width and height must be 256 to 1280 and multiples of 32")
-        if num_frames:
-            if num_frames % 8 != 1 or not 9 <= num_frames <= 121:
-                raise ValueError("num_frames must be 8k + 1 from 9 to 121 (or 0 to use seconds)")
-            frames = num_frames
-        else:
-            frames = _frames(seconds, frame_rate)
         spec = npu_worker.model_spec(npu_worker.default_host_dir(), model)
+        h3 = spec["id"] == "minimax_h3"
+        frames = _video_frames(h3, width, height, seconds, num_frames, frame_rate)
+        sound, music = sound.strip(), music.strip()
+        if not h3 and (last_image is not None or sound or music):
+            raise ValueError("Only MiniMax H3 supports last_image, sound and music")
+        if sound or music:
+            if prompt.lstrip().lower().startswith("integrated_multimodal_description:"):
+                raise ValueError("Use either a structured MiniMax H3 prompt or the sound and music fields")
+            prompt = (f"integrated_multimodal_description: {prompt.strip()}\n"
+                      f"overall_soundscape: {sound or 'Natural ambient sound of the scene.'}\n"
+                      f"non_diegetic_music: {music or 'None.'}")
+        if first_image is not None and spec["id"] == "ltx_video_2B":
+            # Beta 8's text-only weights lack the VAE encoder. Leave text-only jobs alone.
+            spec = dict(spec, require_ltx_encoder=True)
         show = PromptServer is not None and unique_id is not None
 
         def status(text):
@@ -827,8 +898,13 @@ class VigenFlowTextToVideo:
 
         print(f"[VigenFlow {model}] {width}x{height}, {frames} frames at {frame_rate} fps, seed {seed}", flush=True)
         try:
-            reply = w.generate(prompt, seed, mp4, should_cancel=tick,
-                               extra_args=["--num_frames", str(frames), "--frame_rate", str(frame_rate)])
+            args = ["--num_frames", str(frames), "--frame_rate", str(frame_rate)]
+            with tempfile.TemporaryDirectory(prefix="vigenflow_frames_", dir=out_dir) as folder:
+                if first_image is not None:
+                    args += ["--first_image" if h3 else "--image", _video_frame(first_image, folder, "first_image")]
+                if last_image is not None:
+                    args += ["--last_image", _video_frame(last_image, folder, "last_image")]
+                reply = w.generate(prompt, seed, mp4, should_cancel=tick, extra_args=args)
         except npu_worker.Cancelled:
             if model_management is not None:
                 model_management.throw_exception_if_processing_interrupted()
@@ -1154,7 +1230,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "VigenFlowTextToImage": "VigenFlow: Text to Image (NPU)",
     "VigenFlowImageEdit": "VigenFlow: Image Edit (NPU)",
     "VigenFlowUpscale": "VigenFlow: Upscale (NPU)",
-    "VigenFlowTextToVideo": "VigenFlow: Text to Video (NPU)",
+    "VigenFlowTextToVideo": "VigenFlow: Text / Image to Video (NPU)",
     "VigenFlowPrompt": "VigenFlow: Prompt",
     "VigenFlowLoadLora": "VigenFlow: Load LoRA",
     "VigenFlowImageSize": "VigenFlow: Image Size",

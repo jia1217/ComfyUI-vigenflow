@@ -1,13 +1,12 @@
 """Gets what the node needs on first use, so users only clone this repo:
 
 - the VigenFlow engine: the pinned release zip from GitHub (models.json "engine"), checked
-  against its SHA256, of which only the workers of the models in models.json (exe_models/<id>/:
+  against its SHA256, of which only the workers of the models in models.json (server_running/exe_models/<id>/:
   image, editing, upscaling and video), their NPU files and the weights downloader (prepare/)
   are unpacked into engine/<version>/;
-- a model's weights: the release's prepare_base.exe downloads the pre-packed NPU weights from
-  Hugging Face into ComfyUI/models/vigenflow/<id>/ the first time that model is used. Krea 2,
-  Qwen-Image, FLUX.3 and LTX-Video weights are under their own licenses and download only after the
-  user accepts them (the node's accept_license switch, or accept_licenses in vigenflow_settings.json).
+- a model's weights: prepare_base.exe downloads the weights into ComfyUI/models/vigenflow/<id>/
+  on first use and converts MiniMax H3 locally. For models with license terms in models.json, the
+  user must accept them before download (accept_license or accept_licenses in vigenflow_settings.json).
 
 No ComfyUI imports here. Set VIGENFLOW_ENGINE_ZIP to a local copy of the release zip to install
 without downloading it (the SHA256 is still checked).
@@ -128,7 +127,7 @@ def missing_libraries(exe):
 # ---------------------------------------------------------------------------- engine
 
 def _engine_parts(settings):
-    """Zip member prefixes to unpack: each engine model's worker and NPU files, and prepare/."""
+    """Keep the package layout. Ideogram resolves its text and VAE bundles relative to run.exe."""
     root = settings["engine"]["archive_root"]
     parts = [f"{root}/prepare/"]
     for spec in settings["models"].values():
@@ -216,7 +215,6 @@ def _install_engine(settings, status):
                 if not any(name.startswith(p) for p in parts):
                     continue
                 rel = name[len(root):]
-                rel = rel[len("server_running/"):] if rel.startswith("server_running/") else rel
                 target = os.path.normpath(os.path.join(staging, rel))
                 if not target.startswith(staging + os.sep):
                     raise InstallError(f"Unexpected path in the engine zip: {name}")
@@ -231,7 +229,7 @@ def _install_engine(settings, status):
                     os.chmod(target, mode)
         for spec in settings["models"].values():   # keep the release's LoRA list as shipped
             if spec["engine"]:
-                config = os.path.join(staging, "exe_models", spec["id"], "loras.jsonc")
+                config = os.path.join(staging, "server_running", "exe_models", spec["id"], "loras.jsonc")
                 if os.path.isfile(config):
                     os.replace(config, config.replace("loras.jsonc", "loras.release.jsonc"))
         open(os.path.join(staging, COMPLETE), "w").write(engine["version"] + "\n")
@@ -310,7 +308,12 @@ def weights_ready(spec):
         return False
     if spec["weights_given"] or not spec["engine"]:
         return any(os.scandir(folder))   # the user's own folder: trust it
-    return os.path.isfile(os.path.join(folder, "prepare_manifest.json"))
+    manifest = os.path.join(folder, "prepare_manifest.json")
+    if not os.path.isfile(manifest):
+        return False
+    if spec.get("require_ltx_encoder"):
+        return npu_worker._read_json(manifest, True).get("recipe_version", 0) >= 2
+    return True
 
 
 def ensure_weights(spec, status=None, should_cancel=None, accept_license=False):
@@ -335,7 +338,7 @@ def ensure_weights(spec, status=None, should_cancel=None, accept_license=False):
     cmd = [os.path.join(prepare, "prepare_base.exe"), "--config", os.path.join(prepare, "prepare_models.jsonc"),
            "--weights_root", weights_dir, "--only", spec["weights_folder"]]
     if license_:
-        cmd.append("--accept_license")   # accepted in vigenflow_settings.json
+        cmd.append("--accept_license")
     _say(status, f"Downloading the {spec['name']} weights into {spec['weights_path']} "
                  "(first use; several GB, this takes a while)")
     with _lock(weights_dir):
