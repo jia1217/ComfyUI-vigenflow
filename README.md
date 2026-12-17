@@ -158,6 +158,8 @@ The range is 16–2048 pixels per side, starting at 64 for FLUX.3 and 256 for Id
 Set `steps` to 0 for the model default. **live_preview** shows intermediate images while denoising.
 Disable it to skip previews. For **keep_denoising**, see [Behaviour](#behaviour).
 
+![Live preview of FLUX.1 Schnell after steps 1, 2 and 3](docs/live_preview.jpg)
+
 **Ideogram 4.6 dev** defaults to 12 steps and also accepts 1, 4 or 8. The maximum aspect ratio is 6∶1.
 Use **Image Edit** for 1–10 reference images. Each reference uses a 32-pixel grid with at least
 256 pixels per side and one token per 32 × 32 block. Auto fits the set into 20,480 tokens.
