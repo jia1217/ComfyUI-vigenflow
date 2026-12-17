@@ -93,6 +93,8 @@ Desktop. ComfyUI's own PyTorch nodes can run on the CPU (`--cpu`); the VigenFlow
    Ideogram needs about 19 GiB for both generation and editing. LTX-Video needs about 20 GB.
    MiniMax H3 converts the official weights locally and needs about 80 GB free.
 
+![ComfyUI with the VigenFlow text-to-image workflow](docs/comfyui_layout.jpg)
+
 If you already have an `all_model_weights` folder, set
 [`weights_dir`](#settings-vigenflow_settingsjson-optional) before your first run.
 Beta 8 LTX weights still work for text-to-video. Starting from an image requires the newer
@@ -157,8 +159,6 @@ Choose an aspect ratio and a preset, or select **Custom** to set width and heigh
 The range is 16–2048 pixels per side, starting at 64 for FLUX.3 and 256 for Ideogram.
 Set `steps` to 0 for the model default. **live_preview** shows intermediate images while denoising.
 Disable it to skip previews. For **keep_denoising**, see [Behaviour](#behaviour).
-
-![Live preview of FLUX.1 Schnell after steps 1, 2 and 3](docs/live_preview.jpg)
 
 **Ideogram 4.6 dev** defaults to 12 steps and also accepts 1, 4 or 8. The maximum aspect ratio is 6∶1.
 Use **Image Edit** for 1–10 reference images. Each reference uses a 32-pixel grid with at least
