@@ -1,9 +1,9 @@
 {
   "engine": {
-    "version": "0.2.2",
-    "url": "https://github.com/jia1217/vigenflow/releases/download/v0.2.2/vgf_0.2.2_ubuntu_amd64.zip",
-    "sha256": "c868299b2967550df3cea30a1820a1f6ab34f9462b29dcdab18140c086a03766",
-    "archive_root": "vgf_0.2.2_ubuntu_amd64"
+    "version": "0.2.3",
+    "url": "https://github.com/jia1217/vigenflow/releases/download/v0.2.3/vgf_0.2.3_ubuntu_amd64.zip",
+    "sha256": "3e4f4f73b813f3543916f68839365a6d7c1bc74ab0f59816741ef8d7af31db86",
+    "archive_root": "vgf_0.2.3_ubuntu_amd64"
   },
   "windows": {
     "engine": {
@@ -51,6 +51,9 @@
       },
       "Ideogram 4.6 dev Edit": {
         "worker": false
+      },
+      "Kandinsky ImageSR 2.0": {
+        "enabled": false
       }
     }
   },
@@ -189,6 +192,29 @@
         1
       ],
       "keep_denoising": true
+    },
+    "Kandinsky ImageSR 2.0": {
+      "id": "kandinsky_image_sr",
+      "kind": "upscale",
+      "npu_files": "all_npu_files/kandinsky_image_sr",
+      "lora": false,
+      "steps": 1,
+      "allowed_steps": [
+        1
+      ],
+      "keep_denoising": true,
+      "upscale_factors": [
+        1,
+        2,
+        4
+      ],
+      "default_upscale_factor": 2,
+      "max_upscale_side": 4096,
+      "strength": {
+        "min": 0,
+        "max": 8,
+        "default": 4
+      }
     },
     "LTX-Video 2B": {
       "id": "ltx_video_2B",

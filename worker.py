@@ -158,6 +158,12 @@ def load_settings(host_dir=NODE_DIR):
             "base_steps": int(entry.get("base_steps", 0)),
             "min_size": int(entry.get("min_size", 16)),   # smallest image side the worker accepts
             "reference_preparation": entry.get("reference_preparation", ""),   # "flux3": worker resizes refs
+            # Factor upscalers (Kandinsky ImageSR): output = input x one of these, at most max_upscale_side
+            # per side, with a strength preset (run.exe --creativity). Empty: a square size (SeedVR2).
+            "upscale_factors": [int(f) for f in entry.get("upscale_factors", [])] if kind == "upscale" else [],
+            "default_upscale_factor": int(entry.get("default_upscale_factor", 0)),
+            "max_upscale_side": int(entry.get("max_upscale_side", 0)),
+            "strength": dict(entry.get("strength") or {}),
             "weights_path": weights or (os.path.join(weights_dir, weights_id) if weights_id else None),
             "weights_given": weights is not None,
             "weights_folder": weights_id, "license": entry.get("license"),
@@ -331,10 +337,12 @@ class NPUWorker:
         if not os.path.isfile(exe):
             raise WorkerError(f"{self.name}: run.exe not found in {host_dir}; the VigenFlow engine is not installed")
         self.upscale = spec["kind"] == "upscale"   # SeedVR2: one image, a square --upscaling_size
+        # Kandinsky ImageSR: the original image, --scale and --creativity per image (in the request when kept)
+        self.factor_upscale = self.upscale and bool(spec.get("upscale_factors"))
         mode = [] if self.one_shot else ["--worker", "--keep_denoising"] if self.kept else \
             ["--mode", "performance", "--worker"]   # the last: a worker of an older engine (vigenflow_settings.json)
         cmd = [exe] + mode + ([] if self.upscale else ["--height", str(height), "--width", str(width)])
-        if self.upscale and self.kept:   # the kept upscaler gets its square side at start-up, the image per request
+        if self.upscale and self.kept and not self.factor_upscale:   # kept SeedVR2: its square side at start-up
             cmd += ["--upscaling_size", str(height)]
         self._size = height
         if not self.upscale and spec.get("lora", True):   # SeedVR2 takes no LoRA
@@ -475,10 +483,14 @@ class NPUWorker:
         return line
 
     def generate(self, prompt, seed, output, steps=None, should_cancel=None, input_images=None, extra_args=(),
-                 preview_path=None):
+                 preview_path=None, scale=None, creativity=None):
         """Runs one image, writes the PNG to `output`, returns the worker's reply (timings).
         `should_cancel` is called about every 0.2 s while waiting; True kills the worker.
-        extra_args: more run.exe options of a one-shot run (the video length and frame rate)."""
+        extra_args: more run.exe options of a one-shot run (the video length and frame rate).
+        scale, creativity: a factor upscaler's factor and strength preset (None: the worker's default)."""
+        if self.factor_upscale and self.one_shot:
+            extra_args = [*extra_args, *(["--scale", str(int(scale))] if scale else []),
+                          *(["--creativity", str(int(creativity))] if creativity is not None else [])]
         if self.one_shot:
             if preview_path:
                 extra_args = [*extra_args, "--preview", preview_path, "--preview_size", "512"]
@@ -494,6 +506,11 @@ class NPUWorker:
             request["steps"] = int(steps or self.spec["steps"])
         if input_images:
             request["input_image"] = [os.path.abspath(p) for p in input_images]
+        if self.factor_upscale:   # Kandinsky: scale and strength change per image
+            if scale:
+                request["scale"] = int(scale)
+            if creativity is not None:
+                request["creativity"] = int(creativity)
         self._tail = b""
         try:
             self.proc.stdin.write((json.dumps(request) + "\n").encode("utf-8"))
@@ -523,6 +540,8 @@ class NPUWorker:
         self._next_id += 1
         if self.spec["kind"] == "video":   # Video uses --num_frames and --frame_rate instead of --steps
             cmd = self._cmd + [f"--prompt={prompt}", "--seed", str(int(seed)), "--output", os.path.abspath(output)]
+        elif self.factor_upscale:   # --scale and --creativity come in extra_args
+            cmd = self._cmd + ["--seed", str(int(seed)), "--output", os.path.abspath(output)]
         elif self.upscale:
             cmd = self._cmd + ["--seed", str(int(seed)), "--upscaling_size", str(self._size),
                                "--output", os.path.abspath(output)]
