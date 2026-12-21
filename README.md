@@ -1,11 +1,12 @@
 # ComfyUI-vigenflow
 
 Generate and edit images, upscale them, or make videos from text and images on an **AMD Ryzen AI NPU**
-in ComfyUI. The nodes use [VigenFlow v0.2.2](https://github.com/jia1217/vigenflow/releases/tag/v0.2.2)
-on **Ubuntu and Windows**.
+in ComfyUI. The nodes use [VigenFlow v0.2.3](https://github.com/jia1217/vigenflow/releases/tag/v0.2.3)
+on **Ubuntu** and [v0.2.2](https://github.com/jia1217/vigenflow/releases/tag/v0.2.2) on **Windows**.
 
-This update adds Ideogram 4.6 dev, live image previews, LTX image-to-video and MiniMax H3 with audio.
-Existing workflows keep their node IDs. Restart ComfyUI and refresh your browser after updating.
+This update adds **Kandinsky ImageSR 2.0** (Ubuntu): enhance an image (×1) or upscale it ×2 or ×4
+at its own aspect ratio, with the new **VigenFlow: Image SR (NPU)** node and the
+**vigenflow_image_sr** template. Existing workflows keep their node IDs. Restart ComfyUI and refresh your browser after updating.
 
 ### 🖼️ Text-to-Image
 
@@ -29,6 +30,7 @@ Existing workflows keep their node IDs. Restart ComfyUI and refresh your browser
 | **FLUX.3 image klein Edit** | `flux3-image-klein-edit` | 16 | 65.8 s | ✅ | ✅ |
 | **Ideogram 4.6 dev Edit** | `ideogram-4.6-dev-edit` | 1, 4, 8 or 12 | ~70 s (12 steps) | ✅ | ✅ |
 | **SeedVR2-3B** (upscaling) | `seedvr2-3B` | 1 | 5.3 s | ✅ | ✅ |
+| **Kandinsky ImageSR 2.0** (×1, ×2, ×4) | `kandinsky-imagesr-2.0` | 1 | ~5 s (1024 × 1024 output) | — | ✅ |
 
 ### 🎬 Text-to-Video and Image-to-Video
 
@@ -39,7 +41,8 @@ Existing workflows keep their node IDs. Restart ComfyUI and refresh your browser
 
 Times are from VigenFlow on Ubuntu. Image results use 1024 × 1024 pixels, one reference for editing
 and the default `turbo4` LoRA for MOSS. The Ideogram and video figures are end-to-end estimates from
-the release notes. The other image figures are Beta 7 medians over three runs, excluding model loading.
+the release notes, and so is the Kandinsky figure (end-to-end, output size; 4096 × 4096 takes about
+110 s). Kandinsky is not in the ComfyUI node on Windows yet. The other image figures are Beta 7 medians over three runs, excluding model loading.
 See [benchmark settings](https://github.com/jia1217/vigenflow/blob/main/docs/performance.md#comparison-settings)
 and [model loading in ComfyUI](#behaviour).
 
@@ -51,11 +54,12 @@ and [model loading in ComfyUI](#behaviour).
 | Processor | Ryzen AI with an XDNA 2 NPU | Ryzen AI with an XDNA 2 NPU and AVX-512 |
 | NPU driver | AMD XRT 2.21+ with the amdxdna driver (`/dev/accel/accel0`) | AMD NPU driver ("NPU Compute Accelerator Device" in Device Manager) |
 | Libraries | Boost.ProgramOptions 1.83: `sudo apt install libboost-program-options1.83.0 curl` | none: the release ships its DLLs |
-| VigenFlow engine | `vgf_0.2.2_ubuntu_amd64.zip` (about 59 MB) | `vgf_0.2.2_windows_amd64.zip` (about 84 MB) |
+| VigenFlow engine | `vgf_0.2.3_ubuntu_amd64.zip` (about 61 MB) | `vgf_0.2.2_windows_amd64.zip` (about 84 MB) |
 | Video | `ffmpeg` with H.264: `sudo apt install ffmpeg` | none: the release ships `ffmpeg.exe` |
 
 The node picks the engine for your system, downloads it from the VigenFlow release
-([v0.2.2](https://github.com/jia1217/vigenflow/releases/tag/v0.2.2)) on first use and
+([v0.2.3](https://github.com/jia1217/vigenflow/releases/tag/v0.2.3) on Ubuntu,
+[v0.2.2](https://github.com/jia1217/vigenflow/releases/tag/v0.2.2) on Windows) on first use and
 checks its SHA256. It also checks the NPU and libraries and says what is missing. Any ComfyUI
 install works: a git clone with a virtual environment, the Windows portable build or ComfyUI
 Desktop. ComfyUI's own PyTorch nodes can run on the CPU (`--cpu`); the VigenFlow nodes always use the NPU.
@@ -85,7 +89,8 @@ Desktop. ComfyUI's own PyTorch nodes can run on the CPU (`--cpu`); the VigenFlow
 
 3. Open http://127.0.0.1:8188, then **Templates → Extensions → ComfyUI-vigenflow** and choose
    **vigenflow_text_to_image** or **vigenflow_image_edit** (it edits ComfyUI's `input/example.png`;
-   add a Load Image node to Edit Prompt's `image_2` for a second reference), **vigenflow_upscale** or
+   add a Load Image node to Edit Prompt's `image_2` for a second reference), **vigenflow_upscale**,
+   **vigenflow_image_sr** (Kandinsky ImageSR 2.0, ×2 of `input/example.png`) or
    **vigenflow_text_to_video** (an MP4 through ComfyUI's Save Video node)
    (or drag [`example_workflows/vigenflow_text_to_image.json`](example_workflows/vigenflow_text_to_image.json)
    onto the canvas), pick a model and click **Run**. The node prepares weights on first use in
@@ -142,6 +147,7 @@ To record acceptance across workflows, add only the IDs you agree to under `acce
 |---|---|
 | **VigenFlow: Text to Image (NPU)** | Model, prompt, size, steps, seed and LoRA; returns the image and shows the runtimes |
 | **VigenFlow: Upscale (NPU)** | SeedVR2 3B: an image to a square `upscaling_size` (16–2048); the input is center-cropped to a square first |
+| **VigenFlow: Image SR (NPU)** | Kandinsky ImageSR 2.0: `scale` ×1 (enhance), ×2 or ×4 at the image's own size and aspect ratio, up to 4096 pixels per side; `strength` 0–8 (default 4): lower stays closer to the input, higher adds more detail. A batch is upscaled image by image |
 | **VigenFlow: Text / Image to Video (NPU)** | LTX-Video 2B or MiniMax H3 with optional frame inputs. Connect the VIDEO output to Save Video. |
 | **VigenFlow: Image Edit (NPU)** | `edit_input` (or `references` / one `image` plus its own prompt box); the same controls |
 | **VigenFlow: Edit Prompt** | The edit prompt and its images in one node: connect a Load Image node (each reference its own node) to `image_1`–`image_4`; one wire to `edit_input`, and `image` (the first) for Compare Images |
@@ -260,7 +266,8 @@ Include a LoRA's trigger words in the prompt (they are printed in the console).
   loaded after an image, so the next image with the same model, size and LoRAs skips that loading
   (and, with the same prompt, the text encoder too). It holds about 5–15 GB of RAM until you use
   another model, size or LoRA choice, turn the switch off, or stop ComfyUI. All models except
-  FLUX.3 image klein Edit and the two video models support it.
+  FLUX.3 image klein Edit and the two video models support it. Kandinsky ImageSR keeps one worker for every
+  input size, scale and strength (about 11 GB of RAM).
 - **keep_denoising off, and on Windows:** each image starts the model's run.exe, loads the model,
   generates and releases it, so the NPU and RAM are free between images. Loading adds time to
   every image: 8–10 s at 1024 for FLUX.2 on Ubuntu, 15–55 s depending on the model on Windows.
@@ -294,11 +301,12 @@ Paths are absolute or relative to this folder. On Windows write them with `/` or
 Restart ComfyUI after changing this file.
 
 **Without internet access**, download the engine zip for your system from the release
-([v0.2.2](https://github.com/jia1217/vigenflow/releases/tag/v0.2.2)) on another computer and
+([v0.2.3](https://github.com/jia1217/vigenflow/releases/tag/v0.2.3) for Ubuntu,
+[v0.2.2](https://github.com/jia1217/vigenflow/releases/tag/v0.2.2) for Windows) on another computer and
 install it from that copy (the SHA256 is still checked):
 
 ```bash
-VIGENFLOW_ENGINE_ZIP=/path/to/vgf_0.2.2_ubuntu_amd64.zip python install.py
+VIGENFLOW_ENGINE_ZIP=/path/to/vgf_0.2.3_ubuntu_amd64.zip python install.py
 ```
 
 ```powershell

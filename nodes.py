@@ -685,7 +685,8 @@ class VigenFlowUpscale:
     @classmethod
     def INPUT_TYPES(cls):
         host = npu_worker.default_host_dir()
-        models = npu_worker.available_models(host, "upscale")
+        models = [m for m in npu_worker.available_models(host, "upscale")
+                  if not npu_worker.model_spec(host, m)["upscale_factors"]]   # factor upscalers: Image SR node
         return {
             "required": {
                 "model": (models, {"default": models[0] if models else None,
@@ -760,6 +761,112 @@ class VigenFlowUpscale:
         print(f"[VigenFlow {model}] {upscaling_size}x{upscaling_size} seed {seed}; E2E {reply.get('e2e_seconds', 0.0):.2f} s; "
               f"request {reply.get('request_seconds', 0.0):.2f} s; NPU worker RAM peak {ram_peak:.2f} GB", flush=True)
         return {"ui": {"text": [summary]}, "result": (torch.from_numpy(pixels).unsqueeze(0),)}
+
+
+def _factor_upscalers(host):
+    return [m for m in npu_worker.available_models(host, "upscale") if npu_worker.model_spec(host, m)["upscale_factors"]]
+
+
+class VigenFlowImageSR:
+    """Image -> image times 1, 2 or 4 with a VigenFlow factor upscaler (Kandinsky ImageSR 2.0), on the NPU.
+    The worker gets the image at its own size and aspect ratio, as the VigenFlow server sends it:
+    scale 1 enhances, 2 and 4 upscale. strength is the worker's creativity preset."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        host = npu_worker.default_host_dir()
+        models = _factor_upscalers(host)
+        spec = npu_worker.model_spec(host, models[0]) if models else {}
+        factors = sorted({f for m in models for f in npu_worker.model_spec(host, m)["upscale_factors"]}) or [1, 2, 4]
+        default = spec.get("default_upscale_factor") or factors[0]
+        strength = spec.get("strength") or {}
+        return {
+            "required": {
+                "model": (models, {"default": models[0] if models else None,
+                                   "tooltip": "VigenFlow factor upscalers (models.json); the engine and weights download on first use"}),
+                "image": ("IMAGE", {"tooltip": "The image to enhance or upscale, at its own size and aspect ratio"}),
+                "scale": ([f"x{f}" for f in factors], {"default": f"x{default}",
+                          "tooltip": "x1 enhances at the same size; x2 and x4 upscale. The output is at most "
+                                     f"{spec.get('max_upscale_side', 4096)} pixels per side."}),
+                "strength": ("INT", {"default": int(strength.get("default", 4)), "min": int(strength.get("min", 0)),
+                                     "max": int(strength.get("max", 8)),
+                                     "tooltip": "Lower keeps closer to the input. Higher adds more new detail."}),
+                "keep_denoising": KEEP_DENOISING,
+            },
+            "hidden": {"unique_id": "UNIQUE_ID"},
+        }
+
+    RETURN_TYPES = ("IMAGE",)
+    RETURN_NAMES = ("image",)
+    FUNCTION = "upscale"
+    CATEGORY = "NPU"
+
+    def upscale(self, model, image, scale, strength, keep_denoising=True, unique_id=None):
+        spec = npu_worker.model_spec(npu_worker.default_host_dir(), model)
+        factor = int(str(scale).lstrip("x"))
+        if factor not in spec["upscale_factors"]:
+            raise ValueError(f"{model} scales by " + ", ".join(f"x{f}" for f in spec["upscale_factors"]))
+        lo, hi = int(spec["strength"].get("min", 0)), int(spec["strength"].get("max", 8))
+        if not lo <= strength <= hi:
+            raise ValueError(f"strength for {model} must be {lo}..{hi}")
+        src_h, src_w = int(image.shape[1]), int(image.shape[2])
+        out_w, out_h = src_w * factor, src_h * factor
+        limit = spec["max_upscale_side"]
+        if limit and max(out_w, out_h) > limit:
+            raise ValueError(f"x{factor} of {src_w} × {src_h} would be {out_w} × {out_h}; {model} makes at most "
+                             f"{limit} pixels per side. Choose a smaller scale.")
+
+        def status(text):
+            if PromptServer is not None and unique_id is not None:
+                PromptServer.instance.send_progress_text(f"{model}: {text}", unique_id)
+
+        try:
+            installer.ensure_model(spec, status, _interrupted)
+        except npu_worker.Cancelled:
+            if model_management is not None:
+                model_management.throw_exception_if_processing_interrupted()
+            raise
+        tmp_dir = folder_paths.get_temp_directory() if folder_paths else tempfile.gettempdir()
+        os.makedirs(tmp_dir, exist_ok=True)
+        results, summary, w = [], "", None
+        try:
+            # One kept worker serves every size, scale and strength (they go in each request).
+            w = npu_worker.get_worker(spec, 0, 0, keep=bool(keep_denoising))
+            for index in range(int(image.shape[0])):
+                array = (image[index].clamp(0, 1).cpu().numpy() * 255.0 + 0.5).astype(np.uint8)
+                source = os.path.join(tmp_dir, f"vigenflow_sr_in_{uuid.uuid4().hex}.png")
+                png = os.path.join(tmp_dir, f"vigenflow_sr_{uuid.uuid4().hex}.png")
+                try:
+                    Image.fromarray(array[..., :3]).convert("RGB").save(source)
+                    status(f"x{factor} on the NPU..." if factor > 1 else "Enhancing on the NPU...")
+                    try:
+                        reply = w.generate("", 0, png, 1, should_cancel=_interrupted, input_images=[source],
+                                           scale=factor, creativity=int(strength))
+                    except npu_worker.Cancelled:
+                        npu_worker.release_worker()
+                        if model_management is not None:
+                            model_management.throw_exception_if_processing_interrupted()
+                        raise
+                    with Image.open(png) as im:
+                        results.append(torch.from_numpy(np.asarray(im.convert("RGB"), dtype=np.float32) / 255.0))
+                finally:
+                    for path in (source, png):
+                        if os.path.exists(path):
+                            os.remove(path)
+            ram_peak = w.memory_gb()[1]
+        finally:
+            if w is None or not (keep_denoising and w.kept):
+                npu_worker.release_worker()
+        encoder = reply.get("vae_encoder_seconds", reply.get("conditioning_seconds", 0.0))
+        summary = (f"Input {src_w} × {src_h}, x{factor}, strength {strength}\n"
+                   f"Output size {out_w} × {out_h}\n"
+                   f"VAE encoder runtime {encoder:.2f} s\n"
+                   f"Denoising runtime {reply.get('denoising_seconds', 0.0):.2f} s\n"
+                   f"VAE decoder runtime {reply.get('vae_decoder_seconds', 0.0):.2f} s\n"
+                   f"E2E runtime {reply.get('e2e_seconds', 0.0):.2f} s")
+        print(f"[VigenFlow {model}] {src_w}x{src_h} x{factor} strength {strength}; E2E {reply.get('e2e_seconds', 0.0):.2f} s; "
+              f"request {reply.get('request_seconds', 0.0):.2f} s; NPU worker RAM peak {ram_peak:.2f} GB", flush=True)
+        return {"ui": {"text": [summary]}, "result": (torch.stack(results),)}
 
 
 def _frames(seconds, frame_rate):
@@ -1216,6 +1323,7 @@ NODE_CLASS_MAPPINGS = {
     "VigenFlowTextToImage": VigenFlowTextToImage,
     "VigenFlowImageEdit": VigenFlowImageEdit,
     "VigenFlowUpscale": VigenFlowUpscale,
+    "VigenFlowImageSR": VigenFlowImageSR,
     "VigenFlowTextToVideo": VigenFlowTextToVideo,
     "VigenFlowPrompt": VigenFlowPrompt,
     "VigenFlowLoadLora": VigenFlowLoadLora,
@@ -1230,6 +1338,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "VigenFlowTextToImage": "VigenFlow: Text to Image (NPU)",
     "VigenFlowImageEdit": "VigenFlow: Image Edit (NPU)",
     "VigenFlowUpscale": "VigenFlow: Upscale (NPU)",
+    "VigenFlowImageSR": "VigenFlow: Image SR (NPU)",
     "VigenFlowTextToVideo": "VigenFlow: Text / Image to Video (NPU)",
     "VigenFlowPrompt": "VigenFlow: Prompt",
     "VigenFlowLoadLora": "VigenFlow: Load LoRA",
