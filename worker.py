@@ -157,7 +157,8 @@ def load_settings(host_dir=NODE_DIR):
             # MOSS: the LoRAs set the steps and CFG; base_steps without such a LoRA. --steps is never passed.
             "base_steps": int(entry.get("base_steps", 0)),
             "min_size": int(entry.get("min_size", 16)),   # smallest image side the worker accepts
-            "reference_preparation": entry.get("reference_preparation", ""),   # "flux3": worker resizes refs
+            "max_pixels": int(entry.get("max_pixels", 0)),   # largest width x height; 0: no extra limit
+            "reference_preparation": entry.get("reference_preparation", ""),   # flux3, ideogram, ming: see nodes.py
             # Factor upscalers (Kandinsky ImageSR): output = input x one of these, at most max_upscale_side
             # per side, with a strength preset (run.exe --creativity). Empty: a square size (SeedVR2).
             "upscale_factors": [int(f) for f in entry.get("upscale_factors", [])] if kind == "upscale" else [],
@@ -322,11 +323,11 @@ class NPUWorker:
     instead (one_shot), with the same interface."""
 
     def __init__(self, spec, height, width, lora="none", lora_scale=None, comfy_models_dir=None,
-                 lora_stack=None, input_images=None, keep=True):
+                 lora_stack=None, input_images=None, keep=True, start_args=()):
         self.spec = spec
         self.name = spec["name"]
         self.key = (spec["name"], spec["host_dir"], height, width, lora, lora_scale, comfy_models_dir,
-                    lora_stack, keep)
+                    lora_stack, keep, tuple(start_args))
         self._lora_config = None
         # A kept worker (Beta 8, keep_denoising in models.json) holds the denoising weights between
         # images; keep=False runs one run.exe per image instead, as the VigenFlow server does.
@@ -344,6 +345,7 @@ class NPUWorker:
         cmd = [exe] + mode + ([] if self.upscale else ["--height", str(height), "--width", str(width)])
         if self.upscale and self.kept and not self.factor_upscale:   # kept SeedVR2: its square side at start-up
             cmd += ["--upscaling_size", str(height)]
+        cmd += list(start_args)   # a video's length and frame rate: fixed while the worker is kept
         self._size = height
         if not self.upscale and spec.get("lora", True):   # SeedVR2 takes no LoRA
             if lora_stack:   # Load LoRA nodes: own list, one strength per LoRA, no --lora_scale
@@ -467,10 +469,19 @@ class NPUWorker:
             pass
         return now, peak
 
+    def _cancelled(self, should_cancel):
+        """Whether to stop. ComfyUI's progress bar may raise its own interrupt inside should_cancel; the
+        run is then killed here too, instead of finishing first."""
+        try:
+            return should_cancel is not None and should_cancel()
+        except BaseException:
+            self.close(kill=True)
+            raise
+
     def _read_line(self, should_cancel):
         fd = self.proc.stdout.fileno()
         while b"\n" not in self._buf:
-            if should_cancel is not None and should_cancel():
+            if self._cancelled(should_cancel):
                 self.close(kill=True)
                 raise Cancelled()
             if not select.select([fd], [], [], 0.2)[0]:
@@ -486,7 +497,7 @@ class NPUWorker:
                  preview_path=None, scale=None, creativity=None):
         """Runs one image, writes the PNG to `output`, returns the worker's reply (timings).
         `should_cancel` is called about every 0.2 s while waiting; True kills the worker.
-        extra_args: more run.exe options of a one-shot run (the video length and frame rate).
+        extra_args: more run.exe options of a one-shot run (a video's images).
         scale, creativity: a factor upscaler's factor and strength preset (None: the worker's default)."""
         if self.factor_upscale and self.one_shot:
             extra_args = [*extra_args, *(["--scale", str(int(scale))] if scale else []),
@@ -538,7 +549,7 @@ class NPUWorker:
     def _generate_once(self, prompt, seed, output, steps, should_cancel, input_images, extra_args=()):
         """One run.exe for one image or video (no worker mode); timings from its progress bars and E2E line."""
         self._next_id += 1
-        if self.spec["kind"] == "video":   # Video uses --num_frames and --frame_rate instead of --steps
+        if self.spec["kind"] == "video":   # --num_frames and --frame_rate (start_args) instead of --steps
             cmd = self._cmd + [f"--prompt={prompt}", "--seed", str(int(seed)), "--output", os.path.abspath(output)]
         elif self.factor_upscale:   # --scale and --creativity come in extra_args
             cmd = self._cmd + ["--seed", str(int(seed)), "--output", os.path.abspath(output)]
@@ -560,7 +571,7 @@ class NPUWorker:
         reader.start()
         while self.proc.poll() is None:
             self._peak = max(self._peak, self.memory_gb()[1])
-            if should_cancel is not None and should_cancel():
+            if self._cancelled(should_cancel):
                 self.proc.kill()
                 self.proc.wait()
                 raise Cancelled()
@@ -638,19 +649,21 @@ _worker = None
 
 
 def get_worker(spec, height, width, lora="none", lora_scale=None, comfy_models_dir=None, lora_stack=None,
-               input_images=None, keep=True):
+               input_images=None, keep=True, start_args=()):
     """Reuse the resident worker while its launch inputs match. Only one model is resident:
     the NPU runs one job at a time, so switching models stops the previous worker first.
     lora_stack: tuple of (absolute file, strength, extra loras.jsonc fields) from Load LoRA nodes;
-    it replaces lora and lora_scale."""
+    it replaces lora and lora_scale. start_args: more run.exe options that stay the same for this worker."""
     global _worker
-    key = (spec["name"], spec["host_dir"], height, width, lora, lora_scale, comfy_models_dir, lora_stack, keep)
+    key = (spec["name"], spec["host_dir"], height, width, lora, lora_scale, comfy_models_dir, lora_stack, keep,
+           tuple(start_args))
     with _lock:
         if _worker is not None and (_worker.key != key or not _worker.alive()):
             _worker.close()
             _worker = None
         if _worker is None:
-            _worker = NPUWorker(spec, height, width, lora, lora_scale, comfy_models_dir, lora_stack, input_images, keep)
+            _worker = NPUWorker(spec, height, width, lora, lora_scale, comfy_models_dir, lora_stack, input_images, keep,
+                                start_args)
         return _worker
 
 

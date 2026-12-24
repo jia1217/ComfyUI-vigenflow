@@ -1,9 +1,9 @@
 {
   "engine": {
-    "version": "0.2.3",
-    "url": "https://github.com/jia1217/vigenflow/releases/download/v0.2.3/vgf_0.2.3_ubuntu_amd64.zip",
-    "sha256": "3e4f4f73b813f3543916f68839365a6d7c1bc74ab0f59816741ef8d7af31db86",
-    "archive_root": "vgf_0.2.3_ubuntu_amd64"
+    "version": "0.2.4",
+    "url": "https://github.com/jia1217/vigenflow/releases/download/v0.2.4/vgf_0.2.4_ubuntu_amd64.zip",
+    "sha256": "7ac22ab0c362635ef4d9bc0f1b6fae5b7ed9583578abb1aeef2fa2931e0bce8e",
+    "archive_root": "vgf_0.2.4_ubuntu_amd64"
   },
   "windows": {
     "engine": {
@@ -14,7 +14,8 @@
     },
     "models": {
       "FLUX.2 Klein 4B": {
-        "worker": false
+        "worker": false,
+        "npu_files": "all_npu_files/flux2_klein_4B/base"
       },
       "FLUX.1 Schnell": {
         "worker": false
@@ -23,7 +24,8 @@
         "worker": false
       },
       "Qwen-Image 2.1 Turbo": {
-        "worker": false
+        "worker": false,
+        "npu_files": "all_npu_files/qwen_image_21/base"
       },
       "Z-Image Turbo": {
         "worker": false
@@ -32,7 +34,8 @@
         "worker": false
       },
       "Qwen-Image 2.1 Turbo Edit": {
-        "worker": false
+        "worker": false,
+        "npu_files": "all_npu_files/qwen_image_21/edit"
       },
       "SeedVR2 3B": {
         "worker": false
@@ -41,7 +44,8 @@
         "worker": false
       },
       "FLUX.3 image klein": {
-        "worker": false
+        "worker": false,
+        "npu_files": "all_npu_files/flux3_image_klein/base"
       },
       "MOSS-Image-SFT": {
         "worker": false
@@ -54,13 +58,28 @@
       },
       "Kandinsky ImageSR 2.0": {
         "enabled": false
+      },
+      "FLUX.3 image klein Edit": {
+        "npu_files": "all_npu_files/flux3_image_klein/base",
+        "extra_npu_files": [
+          "all_npu_files/flux3_image_klein/edit"
+        ]
+      },
+      "Ming-Image 0.2 Design": {
+        "enabled": false
+      },
+      "Ming-Image 0.2 Design Edit": {
+        "enabled": false
+      },
+      "Wan2.2 5B": {
+        "enabled": false
       }
     }
   },
   "models": {
     "FLUX.2 Klein 4B": {
       "id": "flux2_klein_4B",
-      "npu_files": "all_npu_files/flux2_klein_4B/base",
+      "npu_files": "all_npu_files/flux2_klein_4B",
       "steps": 4,
       "allowed_steps": [
         4
@@ -89,7 +108,7 @@
     },
     "Qwen-Image 2.1 Turbo": {
       "id": "qwen_image_2_1_turbo",
-      "npu_files": "all_npu_files/qwen_image_21/base",
+      "npu_files": "all_npu_files/qwen_image_21",
       "steps": 8,
       "allowed_steps": [
         8
@@ -112,7 +131,7 @@
     },
     "FLUX.3 image klein": {
       "id": "flux3_image_klein",
-      "npu_files": "all_npu_files/flux3_image_klein/base",
+      "npu_files": "all_npu_files/flux3_image_klein",
       "steps": 16,
       "allowed_steps": [
         16
@@ -129,6 +148,16 @@
       "npu_files": "all_npu_files/moss_image_sft",
       "steps": 4,
       "base_steps": 50,
+      "keep_denoising": true
+    },
+    "Ming-Image 0.2 Design": {
+      "id": "ming_image_0_2",
+      "npu_files": "all_npu_files/ming_image_0_2",
+      "steps": 12,
+      "allowed_steps": [
+        12
+      ],
+      "lora": false,
       "keep_denoising": true
     },
     "FLUX.2 Klein 4B Edit": {
@@ -148,7 +177,7 @@
       "id": "qwen_image_2_1_turbo_edit",
       "kind": "edit",
       "weights_id": "qwen_image_2_1_turbo",
-      "npu_files": "all_npu_files/qwen_image_21/edit",
+      "npu_files": "all_npu_files/qwen_image_21",
       "max_images": 10,
       "reference_token_limit": 16384,
       "steps": 8,
@@ -165,10 +194,7 @@
       "id": "flux3_image_klein_edit",
       "kind": "edit",
       "weights_id": "flux3_image_klein",
-      "npu_files": "all_npu_files/flux3_image_klein/base",
-      "extra_npu_files": [
-        "all_npu_files/flux3_image_klein/edit"
-      ],
+      "npu_files": "all_npu_files/flux3_image_klein",
       "max_images": 10,
       "reference_preparation": "flux3",
       "steps": 16,
@@ -181,6 +207,20 @@
         "name": "FLUX Kommunity License (non-commercial; outputs commercially only below USD 5 million annual revenue)",
         "url": "https://huggingface.co/black-forest-labs/flux-3-image-klein"
       }
+    },
+    "Ming-Image 0.2 Design Edit": {
+      "id": "ming_image_0_2",
+      "npu_files": "all_npu_files/ming_image_0_2",
+      "steps": 12,
+      "allowed_steps": [
+        12
+      ],
+      "lora": false,
+      "keep_denoising": true,
+      "kind": "edit",
+      "max_images": 1,
+      "max_pixels": 1100000,
+      "reference_preparation": "ming"
     },
     "SeedVR2 3B": {
       "id": "seedvr2_3B",
@@ -220,7 +260,6 @@
       "id": "ltx_video_2B",
       "kind": "video",
       "npu_files": "all_npu_files/ltx_video_2B",
-      "worker": false,
       "lora": false,
       "steps": 10,
       "allowed_steps": [
@@ -229,7 +268,19 @@
       "license": {
         "name": "LTXV Open Weights License 0.X (commercial use by companies with US$10 million or more in annual revenue needs an agreement with Lightricks)",
         "url": "https://huggingface.co/Lightricks/LTX-Video"
-      }
+      },
+      "keep_denoising": true
+    },
+    "Wan2.2 5B": {
+      "id": "wan2_2_5B",
+      "kind": "video",
+      "npu_files": "all_npu_files/wan2_2_5B",
+      "lora": false,
+      "steps": 4,
+      "allowed_steps": [
+        4
+      ],
+      "keep_denoising": true
     },
     "Ideogram 4.6 dev": {
       "id": "ideogram_4_6_dev",
