@@ -1,12 +1,18 @@
 # ComfyUI-vigenflow
 
 Generate and edit images, upscale them, or make videos from text and images on an **AMD Ryzen AI NPU**
-in ComfyUI. The nodes use [VigenFlow v0.2.3](https://github.com/jia1217/vigenflow/releases/tag/v0.2.3)
+in ComfyUI. The nodes use [VigenFlow v0.2.4](https://github.com/jia1217/vigenflow/releases/tag/v0.2.4)
 on **Ubuntu** and [v0.2.2](https://github.com/jia1217/vigenflow/releases/tag/v0.2.2) on **Windows**.
 
-This update adds **Kandinsky ImageSR 2.0** (Ubuntu): enhance an image (×1) or upscale it ×2 or ×4
-at its own aspect ratio, with the new **VigenFlow: Image SR (NPU)** node and the
-**vigenflow_image_sr** template. Existing workflows keep their node IDs. Restart ComfyUI and refresh your browser after updating.
+This update (Ubuntu) adds:
+
+- **Wan2.2 5B**: videos of up to 5 seconds at up to 1280 × 704, from text or a first image.
+- **Ming-Image 0.2 Design**: posters, UI drafts and other designs with text, images with a transparent
+  background, and editing of one image.
+- **keep_denoising** on the video node, so the next LTX-Video or Wan2.2 video starts sooner.
+
+Existing workflows still work. The first run after updating downloads the new engine (about 65 MB); the
+weights you already have are reused. Restart ComfyUI and refresh your browser after updating.
 
 ### 🖼️ Text-to-Image
 
@@ -20,6 +26,7 @@ at its own aspect ratio, with the new **VigenFlow: Image SR (NPU)** node and the
 | **FLUX.3 image klein** | `flux3-image-klein` | 16 | 29.4 s | ✅ | ✅ |
 | **MOSS-Image-SFT** | `moss-image-sft` | 4 | 12.6 s | ✅ | ✅ |
 | **Ideogram 4.6 dev** | `ideogram-4.6-dev` | 1, 4, 8 or 12 | ~56 s (12 steps) | ✅ | ✅ |
+| **Ming-Image 0.2 Design** | `ming-image-0.2` | 12 | ~45 s | — | ✅ |
 
 ### ✏️ Image-to-Image (Editing and Upscaling)
 
@@ -29,6 +36,7 @@ at its own aspect ratio, with the new **VigenFlow: Image SR (NPU)** node and the
 | **Qwen Image 2.1 Turbo Edit** | `qwen-image-2.1-turbo-edit` | 8 | 41.6 s | ✅ | ✅ |
 | **FLUX.3 image klein Edit** | `flux3-image-klein-edit` | 16 | 65.8 s | ✅ | ✅ |
 | **Ideogram 4.6 dev Edit** | `ideogram-4.6-dev-edit` | 1, 4, 8 or 12 | ~70 s (12 steps) | ✅ | ✅ |
+| **Ming-Image 0.2 Design Edit** | `ming-image-0.2-edit` | 12 | ~93 s | — | ✅ |
 | **SeedVR2-3B** (upscaling) | `seedvr2-3B` | 1 | 5.3 s | ✅ | ✅ |
 | **Kandinsky ImageSR 2.0** (×1, ×2, ×4) | `kandinsky-imagesr-2.0` | 1 | ~5 s (1024 × 1024 output) | — | ✅ |
 
@@ -37,12 +45,14 @@ at its own aspect ratio, with the new **VigenFlow: Image SR (NPU)** node and the
 | Model | Model ID | Denoising steps | Time per video | Windows | Ubuntu |
 | --- | --- | ---: | ---: | :---: | :---: |
 | **LTX-Video 2B** (0.9.8 distilled) | `ltx-video-2B` | 10 | ~72 s (1216 × 704, 121 frames) | ✅ | ✅ |
+| **Wan2.2 5B** | `wan2.2-5B` | 4 | ~34 s (768 × 448, 49 frames); ~3 min 45 s (1280 × 704, 121 frames) | — | ✅ |
 | **MiniMax H3** (with sound) | `minimax-h3` | 4 | ~7 min (1024 × 576, 124 frames) | ✅ | ✅ |
 
 Times are from VigenFlow on Ubuntu. Image results use 1024 × 1024 pixels, one reference for editing
-and the default `turbo4` LoRA for MOSS. The Ideogram and video figures are end-to-end estimates from
-the release notes, and so is the Kandinsky figure (end-to-end, output size; 4096 × 4096 takes about
-110 s). Kandinsky is not in the ComfyUI node on Windows yet. The other image figures are Beta 7 medians over three runs, excluding model loading.
+and the default `turbo4` LoRA for MOSS. The Ideogram, Ming-Image and video figures are end-to-end
+estimates from the release notes, and so is the Kandinsky figure (output size; 4096 × 4096 takes about
+110 s). The Ming-Image and Wan2.2 figures include loading the model. Ming-Image, Wan2.2 and Kandinsky are
+not in the ComfyUI node on Windows yet. The other image figures are Beta 7 medians over three runs, excluding model loading.
 See [benchmark settings](https://github.com/jia1217/vigenflow/blob/main/docs/performance.md#comparison-settings)
 and [model loading in ComfyUI](#behaviour).
 
@@ -54,11 +64,11 @@ and [model loading in ComfyUI](#behaviour).
 | Processor | Ryzen AI with an XDNA 2 NPU | Ryzen AI with an XDNA 2 NPU and AVX-512 |
 | NPU driver | AMD XRT 2.21+ with the amdxdna driver (`/dev/accel/accel0`) | AMD NPU driver ("NPU Compute Accelerator Device" in Device Manager) |
 | Libraries | Boost.ProgramOptions 1.83: `sudo apt install libboost-program-options1.83.0 curl` | none: the release ships its DLLs |
-| VigenFlow engine | `vgf_0.2.3_ubuntu_amd64.zip` (about 61 MB) | `vgf_0.2.2_windows_amd64.zip` (about 84 MB) |
+| VigenFlow engine | `vgf_0.2.4_ubuntu_amd64.zip` (about 65 MB) | `vgf_0.2.2_windows_amd64.zip` (about 84 MB) |
 | Video | `ffmpeg` with H.264: `sudo apt install ffmpeg` | none: the release ships `ffmpeg.exe` |
 
 The node picks the engine for your system, downloads it from the VigenFlow release
-([v0.2.3](https://github.com/jia1217/vigenflow/releases/tag/v0.2.3) on Ubuntu,
+([v0.2.4](https://github.com/jia1217/vigenflow/releases/tag/v0.2.4) on Ubuntu,
 [v0.2.2](https://github.com/jia1217/vigenflow/releases/tag/v0.2.2) on Windows) on first use and
 checks its SHA256. It also checks the NPU and libraries and says what is missing. Any ComfyUI
 install works: a git clone with a virtual environment, the Windows portable build or ComfyUI
@@ -95,7 +105,8 @@ Desktop. ComfyUI's own PyTorch nodes can run on the CPU (`--cpu`); the VigenFlow
    (or drag [`example_workflows/vigenflow_text_to_image.json`](example_workflows/vigenflow_text_to_image.json)
    onto the canvas), pick a model and click **Run**. The node prepares weights on first use in
    `ComfyUI/models/vigenflow/<model>/`. Watch progress in the ComfyUI console.
-   Ideogram needs about 19 GiB for both generation and editing. LTX-Video needs about 20 GB.
+   Ideogram needs about 19 GiB for both generation and editing, and Ming-Image about 23 GB for both.
+   LTX-Video needs about 20 GB and Wan2.2 about 14 GB.
    MiniMax H3 converts the official weights locally and needs about 80 GB free.
 
 ![ComfyUI with the VigenFlow text-to-image workflow](docs/comfyui_layout.jpg)
@@ -148,7 +159,7 @@ To record acceptance across workflows, add only the IDs you agree to under `acce
 | **VigenFlow: Text to Image (NPU)** | Model, prompt, size, steps, seed and LoRA; returns the image and shows the runtimes |
 | **VigenFlow: Upscale (NPU)** | SeedVR2 3B: an image to a square `upscaling_size` (16–2048); the input is center-cropped to a square first |
 | **VigenFlow: Image SR (NPU)** | Kandinsky ImageSR 2.0: `scale` ×1 (enhance), ×2 or ×4 at the image's own size and aspect ratio, up to 4096 pixels per side; `strength` 0–8 (default 4): lower stays closer to the input, higher adds more detail. A batch is upscaled image by image |
-| **VigenFlow: Text / Image to Video (NPU)** | LTX-Video 2B or MiniMax H3 with optional frame inputs. Connect the VIDEO output to Save Video. |
+| **VigenFlow: Text / Image to Video (NPU)** | LTX-Video 2B, Wan2.2 5B or MiniMax H3 with optional frame inputs. Connect the VIDEO output to Save Video. |
 | **VigenFlow: Image Edit (NPU)** | `edit_input` (or `references` / one `image` plus its own prompt box); the same controls |
 | **VigenFlow: Edit Prompt** | The edit prompt and its images in one node: connect a Load Image node (each reference its own node) to `image_1`–`image_4`; one wire to `edit_input`, and `image` (the first) for Compare Images |
 | **VigenFlow: Reference Images** | The edit images in one node: four load-image cells (click or drop an image on a cell; **upload images** takes several files in order), or pick from the `image_1`–`image_4` lists, and/or `images` from other nodes; one wire to `references`, and `image` (the first) for Compare Images |
@@ -171,14 +182,23 @@ Use **Image Edit** for 1–10 reference images. Each reference uses a 32-pixel g
 256 pixels per side and one token per 32 × 32 block. Auto fits the set into 20,480 tokens.
 Generation and editing share weights and use no LoRA.
 
+**Ming-Image 0.2 Design** (Ubuntu) uses 12 steps and no LoRA. For a transparent background, start the prompt with
+`RGBA, 4-channel, transparent background`. The result keeps its transparency, and Save Image writes a
+transparent PNG. The model sometimes leaves the area around a poster or logo transparent without being asked.
+**Image Edit** takes one image and makes up to 1.1 megapixels: with `keep_ratio` or `match_input` the node
+scales a larger size down to fit. Generation and editing share weights.
+
 ### Video settings
 
 Open the text-to-video template. Connect a Load Image node to `first_image` to start from an image,
-or leave it disconnected for text-to-video. Both models use dimensions in multiples of 32.
+or leave it disconnected for text-to-video. All models use dimensions in multiples of 32.
 Set `num_frames` to 0 to use `seconds`.
 
 - **LTX-Video 2B** takes 256–1280 pixels per side at 1–60 fps. It rounds the duration to the nearest
   8k + 1 frames from 9 to 121. Its default is 1216 × 704 at 30 fps.
+- **Wan2.2 5B** (Ubuntu) takes 448–1280 pixels per side at 24 fps, and rounds the duration to the nearest
+  4k + 1 frames from 5 to 121 (5 seconds). Sizes with more pixels than 1280 × 704 allow slightly fewer frames.
+  Start with 768 × 448, which is much faster than 1280 × 704.
 - **MiniMax H3** takes 256–1024 pixels per side at 24 fps. Start with 1024 × 576 and 5 seconds.
   It rounds up to 17k + 5 frames from 124 to 345, with a lower maximum at larger sizes.
   Use `last_image` for an ending frame and `sound` and `music` to describe the audio.
@@ -263,11 +283,13 @@ Include a LoRA's trigger words in the prompt (they are printed in the console).
 - One model runs at a time; the NPU takes one job. Several generator nodes in a graph run one
   after another.
 - **keep_denoising on (the default, Ubuntu):** the model's run.exe keeps its denoising weights
-  loaded after an image, so the next image with the same model, size and LoRAs skips that loading
-  (and, with the same prompt, the text encoder too). It holds about 5–15 GB of RAM until you use
+  loaded after an image or video, so the next one with the same model, size and LoRAs skips that loading
+  (and, with the same prompt, the text encoder too). A video must also have the same length and frame rate.
+  It holds about 5–15 GB of RAM for an image model, 3 GB for LTX-Video and 7 GB for Wan2.2 until you use
   another model, size or LoRA choice, turn the switch off, or stop ComfyUI. All models except
-  FLUX.3 image klein Edit and the two video models support it. Kandinsky ImageSR keeps one worker for every
-  input size, scale and strength (about 11 GB of RAM).
+  FLUX.3 image klein Edit and MiniMax H3 support it. Kandinsky ImageSR keeps one worker for every
+  input size, scale and strength (about 11 GB of RAM). Wan2.2 peaks about 5 GB higher with the switch on
+  (18 GB instead of 13 GB at 768 × 448), so turn it off if a large video runs short of memory.
 - **keep_denoising off, and on Windows:** each image starts the model's run.exe, loads the model,
   generates and releases it, so the NPU and RAM are free between images. Loading adds time to
   every image: 8–10 s at 1024 for FLUX.2 on Ubuntu, 15–55 s depending on the model on Windows.
@@ -279,7 +301,7 @@ Include a LoRA's trigger words in the prompt (they are printed in the console).
 - Cancel in ComfyUI stops the run or the download.
 - Peak RAM of the model process is printed for each image: about 8 GB for FLUX.2, up to 18 GB
   for Krea 2.
-- Both video models need `ffmpeg` on Ubuntu (`sudo apt install ffmpeg`); the node reports missing dependencies.
+- The video models need `ffmpeg` on Ubuntu (`sudo apt install ffmpeg`); the node reports missing dependencies.
 
 ## Settings (`vigenflow_settings.json`, optional)
 
@@ -301,12 +323,12 @@ Paths are absolute or relative to this folder. On Windows write them with `/` or
 Restart ComfyUI after changing this file.
 
 **Without internet access**, download the engine zip for your system from the release
-([v0.2.3](https://github.com/jia1217/vigenflow/releases/tag/v0.2.3) for Ubuntu,
+([v0.2.4](https://github.com/jia1217/vigenflow/releases/tag/v0.2.4) for Ubuntu,
 [v0.2.2](https://github.com/jia1217/vigenflow/releases/tag/v0.2.2) for Windows) on another computer and
 install it from that copy (the SHA256 is still checked):
 
 ```bash
-VIGENFLOW_ENGINE_ZIP=/path/to/vgf_0.2.3_ubuntu_amd64.zip python install.py
+VIGENFLOW_ENGINE_ZIP=/path/to/vgf_0.2.4_ubuntu_amd64.zip python install.py
 ```
 
 ```powershell

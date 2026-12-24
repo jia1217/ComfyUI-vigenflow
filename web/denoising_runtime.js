@@ -258,13 +258,16 @@ function updateModelWidgets(node, changed = false) {
     if (changed && node.vigenflowModel !== model.value) {
         accept.value = false;  // Consent for one model does not carry over to another.
         if (node.type === "VigenFlowTextToVideo") {
-            const h3 = model.value === "MiniMax H3";
+            const h3 = model.value === "MiniMax H3", wan = model.value === "Wan2.2 5B";
             const width = findWidget(node, "width"), height = findWidget(node, "height");
             if (h3 && Math.max(width.value, height.value) > 1024) {
                 [width.value, height.value] = width.value >= height.value ? [1024, 576] : [576, 1024];
             }
-            findWidget(node, "frame_rate").value = h3 ? 24 : 30;
-            findWidget(node, "seconds").value = h3 ? 5 : 4;
+            if (wan && Math.min(width.value, height.value) < 448) {
+                [width.value, height.value] = width.value >= height.value ? [768, 448] : [448, 768];
+            }
+            findWidget(node, "frame_rate").value = h3 || wan ? 24 : 30;
+            findWidget(node, "seconds").value = h3 || wan ? 5 : 4;
             findWidget(node, "num_frames").value = 0;
         }
     }
@@ -272,7 +275,9 @@ function updateModelWidgets(node, changed = false) {
     if (modelLicenses) accept.disabled = !modelLicenses[model.value];
     if (node.type === "VigenFlowTextToVideo") {
         const h3 = model.value === "MiniMax H3";
-        findWidget(node, "frame_rate").disabled = h3;
+        findWidget(node, "frame_rate").disabled = h3 || model.value === "Wan2.2 5B";
+        const keep = findWidget(node, "keep_denoising");
+        if (keep) keep.disabled = h3;   // its worker frees the model after every video
         for (const name of ["sound", "music"]) {
             const field = findWidget(node, name);
             if (field) field.hidden = !h3 && !field.value;
