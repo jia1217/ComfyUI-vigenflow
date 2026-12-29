@@ -1,17 +1,19 @@
 # ComfyUI-vigenflow
 
 Generate and edit images, upscale them, or make videos from text and images on an **AMD Ryzen AI NPU**
-in ComfyUI. The nodes use [VigenFlow v0.2.4](https://github.com/jia1217/vigenflow/releases/tag/v0.2.4)
+in ComfyUI. The nodes use [VigenFlow v0.2.5](https://github.com/jia1217/vigenflow/releases/tag/v0.2.5)
 on **Ubuntu** and [v0.2.2](https://github.com/jia1217/vigenflow/releases/tag/v0.2.2) on **Windows**.
 
 This update (Ubuntu) adds:
 
-- **Wan2.2 5B**: videos of up to 5 seconds at up to 1280 × 704, from text or a first image.
-- **Ming-Image 0.2 Design**: posters, UI drafts and other designs with text, images with a transparent
-  background, and editing of one image.
-- **keep_denoising** on the video node, so the next LTX-Video or Wan2.2 video starts sooner.
+- **MiniMax-H3-Image**: large, detailed images of about 4 to 16 megapixels, and editing with one or two
+  images. Its license grants no rights in the US, the EU, the UK or South Korea unless MiniMax gives you one;
+  see [Model licenses](#model-licenses).
+- **Longer prompts**, up to each model's official limit. MOSS-Image-SFT no longer fails above 512 tokens.
+- **FLUX.2 images change:** FLUX.2 Klein 4B now uses the official prompt template, so the same prompt and seed
+  give a different image than before.
 
-Existing workflows still work. The first run after updating downloads the new engine (about 65 MB); the
+Existing workflows still work. The first run after updating downloads the new engine (about 72 MB); the
 weights you already have are reused. Restart ComfyUI and refresh your browser after updating.
 
 ### 🖼️ Text-to-Image
@@ -27,6 +29,7 @@ weights you already have are reused. Restart ComfyUI and refresh your browser af
 | **MOSS-Image-SFT** | `moss-image-sft` | 4 | 12.6 s | ✅ | ✅ |
 | **Ideogram 4.6 dev** | `ideogram-4.6-dev` | 1, 4, 8 or 12 | ~56 s (12 steps) | ✅ | ✅ |
 | **Ming-Image 0.2 Design** | `ming-image-0.2` | 12 | ~45 s | — | ✅ |
+| **MiniMax-H3-Image** | `minimax-h3-image` | 6 | ~60 s (2048 × 2048) | — | ✅ |
 
 ### ✏️ Image-to-Image (Editing and Upscaling)
 
@@ -37,6 +40,7 @@ weights you already have are reused. Restart ComfyUI and refresh your browser af
 | **FLUX.3 image klein Edit** | `flux3-image-klein-edit` | 16 | 65.8 s | ✅ | ✅ |
 | **Ideogram 4.6 dev Edit** | `ideogram-4.6-dev-edit` | 1, 4, 8 or 12 | ~70 s (12 steps) | ✅ | ✅ |
 | **Ming-Image 0.2 Design Edit** | `ming-image-0.2-edit` | 12 | ~93 s | — | ✅ |
+| **MiniMax-H3-Image Edit** | `minimax-h3-image-edit` | 6 | ~115 s (2048 × 2048) | — | ✅ |
 | **SeedVR2-3B** (upscaling) | `seedvr2-3B` | 1 | 5.3 s | ✅ | ✅ |
 | **Kandinsky ImageSR 2.0** (×1, ×2, ×4) | `kandinsky-imagesr-2.0` | 1 | ~5 s (1024 × 1024 output) | — | ✅ |
 
@@ -51,8 +55,8 @@ weights you already have are reused. Restart ComfyUI and refresh your browser af
 Times are from VigenFlow on Ubuntu. Image results use 1024 × 1024 pixels, one reference for editing
 and the default `turbo4` LoRA for MOSS. The Ideogram, Ming-Image and video figures are end-to-end
 estimates from the release notes, and so is the Kandinsky figure (output size; 4096 × 4096 takes about
-110 s). The Ming-Image and Wan2.2 figures include loading the model. Ming-Image, Wan2.2 and Kandinsky are
-not in the ComfyUI node on Windows yet. The other image figures are Beta 7 medians over three runs, excluding model loading.
+110 s). The Ming-Image, MiniMax-H3-Image and Wan2.2 figures include loading the model. Ming-Image, MiniMax-H3-Image,
+Wan2.2 and Kandinsky are not in the ComfyUI node on Windows yet. The other image figures are Beta 7 medians over three runs, excluding model loading.
 See [benchmark settings](https://github.com/jia1217/vigenflow/blob/main/docs/performance.md#comparison-settings)
 and [model loading in ComfyUI](#behaviour).
 
@@ -64,11 +68,11 @@ and [model loading in ComfyUI](#behaviour).
 | Processor | Ryzen AI with an XDNA 2 NPU | Ryzen AI with an XDNA 2 NPU and AVX-512 |
 | NPU driver | AMD XRT 2.21+ with the amdxdna driver (`/dev/accel/accel0`) | AMD NPU driver ("NPU Compute Accelerator Device" in Device Manager) |
 | Libraries | Boost.ProgramOptions 1.83: `sudo apt install libboost-program-options1.83.0 curl` | none: the release ships its DLLs |
-| VigenFlow engine | `vgf_0.2.4_ubuntu_amd64.zip` (about 65 MB) | `vgf_0.2.2_windows_amd64.zip` (about 84 MB) |
+| VigenFlow engine | `vgf_0.2.5_ubuntu_amd64.zip` (about 72 MB) | `vgf_0.2.2_windows_amd64.zip` (about 84 MB) |
 | Video | `ffmpeg` with H.264: `sudo apt install ffmpeg` | none: the release ships `ffmpeg.exe` |
 
 The node picks the engine for your system, downloads it from the VigenFlow release
-([v0.2.4](https://github.com/jia1217/vigenflow/releases/tag/v0.2.4) on Ubuntu,
+([v0.2.5](https://github.com/jia1217/vigenflow/releases/tag/v0.2.5) on Ubuntu,
 [v0.2.2](https://github.com/jia1217/vigenflow/releases/tag/v0.2.2) on Windows) on first use and
 checks its SHA256. It also checks the NPU and libraries and says what is missing. Any ComfyUI
 install works: a git clone with a virtual environment, the Windows portable build or ComfyUI
@@ -108,6 +112,8 @@ Desktop. ComfyUI's own PyTorch nodes can run on the CPU (`--cpu`); the VigenFlow
    Ideogram needs about 19 GiB for both generation and editing, and Ming-Image about 23 GB for both.
    LTX-Video needs about 20 GB and Wan2.2 about 14 GB.
    MiniMax H3 converts the official weights locally and needs about 80 GB free.
+   MiniMax-H3-Image does too: it reads about 93 GB from Hugging Face and takes 64 GiB, or 41 GB and 24 GiB when
+   MiniMax H3 is already installed.
 
 ![ComfyUI with the VigenFlow text-to-image workflow](docs/comfyui_layout.jpg)
 
@@ -147,8 +153,11 @@ on its generation or editing node only if you agree. The switch defaults to off.
 | [Ideogram 4.6 dev](https://huggingface.co/ideogram-ai/Ideogram-4.6-dev) | `ideogram_4_6_dev` |
 | [LTX-Video](https://huggingface.co/Lightricks/LTX-Video) | `ltx_video_2B` |
 | [MiniMax H3](https://huggingface.co/MiniMaxAI/MiniMax-H3) | `minimax_h3` |
+| [MiniMax-H3-Image](https://huggingface.co/MiniMaxAI/MiniMax-H3-Image) | `minimax_h3_image` |
 
 Review the [MiniMax H3 territory restrictions](https://platform.minimax.io/h3-license) before use.
+MiniMax-H3-Image has its own license with the same restrictions; [ask MiniMax for a license](https://platform.minimax.io/console/license)
+if you are in the US, the EU, the UK or South Korea.
 To record acceptance across workflows, add only the IDs you agree to under `accept_licenses` in
 `vigenflow_settings.json` and restart ComfyUI.
 
@@ -173,7 +182,8 @@ To record acceptance across workflows, add only the IDs you agree to under `acce
 ### Image settings
 
 Choose an aspect ratio and a preset, or select **Custom** to set width and height in multiples of 16.
-The range is 16–2048 pixels per side, starting at 64 for FLUX.3 and 256 for Ideogram.
+The range is 16–2048 pixels per side, starting at 64 for FLUX.3 and 256 for Ideogram. MiniMax-H3-Image takes
+512–4736 in multiples of 32; the presets above 2048 are only for it.
 Set `steps` to 0 for the model default. **live_preview** shows intermediate images while denoising.
 Disable it to skip previews. For **keep_denoising**, see [Behaviour](#behaviour).
 
@@ -187,6 +197,12 @@ Generation and editing share weights and use no LoRA.
 transparent PNG. The model sometimes leaves the area around a poster or logo transparent without being asked.
 **Image Edit** takes one image and makes up to 1.1 megapixels: with `keep_ratio` or `match_input` the node
 scales a larger size down to fit. Generation and editing share weights.
+
+**MiniMax-H3-Image** (Ubuntu) uses 6 steps and no LoRA. Choose 2048 × 2048 or larger, up to 16.8 megapixels: the
+default 1024 × 1024 works, but the model wasn't made for small images. Describe the image in detail, in English.
+**Image Edit** takes one or two images. Call them `<Picture 1>` and `<Picture 2>` in the prompt, and describe the
+whole result. Generation and editing share weights. The model reads its weights from the disk during the whole run,
+so keep them on a fast SSD.
 
 ### Video settings
 
@@ -287,7 +303,7 @@ Include a LoRA's trigger words in the prompt (they are printed in the console).
   (and, with the same prompt, the text encoder too). A video must also have the same length and frame rate.
   It holds about 5–15 GB of RAM for an image model, 3 GB for LTX-Video and 7 GB for Wan2.2 until you use
   another model, size or LoRA choice, turn the switch off, or stop ComfyUI. All models except
-  FLUX.3 image klein Edit and MiniMax H3 support it. Kandinsky ImageSR keeps one worker for every
+  FLUX.3 image klein Edit, MiniMax H3 and MiniMax-H3-Image support it. Kandinsky ImageSR keeps one worker for every
   input size, scale and strength (about 11 GB of RAM). Wan2.2 peaks about 5 GB higher with the switch on
   (18 GB instead of 13 GB at 768 × 448), so turn it off if a large video runs short of memory.
 - **keep_denoising off, and on Windows:** each image starts the model's run.exe, loads the model,
@@ -323,12 +339,12 @@ Paths are absolute or relative to this folder. On Windows write them with `/` or
 Restart ComfyUI after changing this file.
 
 **Without internet access**, download the engine zip for your system from the release
-([v0.2.4](https://github.com/jia1217/vigenflow/releases/tag/v0.2.4) for Ubuntu,
+([v0.2.5](https://github.com/jia1217/vigenflow/releases/tag/v0.2.5) for Ubuntu,
 [v0.2.2](https://github.com/jia1217/vigenflow/releases/tag/v0.2.2) for Windows) on another computer and
 install it from that copy (the SHA256 is still checked):
 
 ```bash
-VIGENFLOW_ENGINE_ZIP=/path/to/vgf_0.2.4_ubuntu_amd64.zip python install.py
+VIGENFLOW_ENGINE_ZIP=/path/to/vgf_0.2.5_ubuntu_amd64.zip python install.py
 ```
 
 ```powershell

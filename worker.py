@@ -157,8 +157,11 @@ def load_settings(host_dir=NODE_DIR):
             # MOSS: the LoRAs set the steps and CFG; base_steps without such a LoRA. --steps is never passed.
             "base_steps": int(entry.get("base_steps", 0)),
             "min_size": int(entry.get("min_size", 16)),   # smallest image side the worker accepts
+            "max_size": int(entry.get("max_size", 2048)),   # largest image side
+            "size_multiple": int(entry.get("size_multiple", 16)),   # sides are multiples of this
+            "recommended_pixels": int(entry.get("recommended_pixels", 0)),   # below it the node shows a note
             "max_pixels": int(entry.get("max_pixels", 0)),   # largest width x height; 0: no extra limit
-            "reference_preparation": entry.get("reference_preparation", ""),   # flux3, ideogram, ming: see nodes.py
+            "reference_preparation": entry.get("reference_preparation", ""),   # flux3, ideogram, ming, minimax_h3_image: see nodes.py
             # Factor upscalers (Kandinsky ImageSR): output = input x one of these, at most max_upscale_side
             # per side, with a strength preset (run.exe --creativity). Empty: a square size (SeedVR2).
             "upscale_factors": [int(f) for f in entry.get("upscale_factors", [])] if kind == "upscale" else [],

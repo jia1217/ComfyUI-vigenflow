@@ -1,9 +1,9 @@
 {
   "engine": {
-    "version": "0.2.4",
-    "url": "https://github.com/jia1217/vigenflow/releases/download/v0.2.4/vgf_0.2.4_ubuntu_amd64.zip",
-    "sha256": "7ac22ab0c362635ef4d9bc0f1b6fae5b7ed9583578abb1aeef2fa2931e0bce8e",
-    "archive_root": "vgf_0.2.4_ubuntu_amd64"
+    "version": "0.2.5",
+    "url": "https://github.com/jia1217/vigenflow/releases/download/v0.2.5/vgf_0.2.5_ubuntu_amd64.zip",
+    "sha256": "3d5bc1b91f4b667074dc6296f81106e91eed2f6e70fc41bffcd7cd02993d828f",
+    "archive_root": "vgf_0.2.5_ubuntu_amd64"
   },
   "windows": {
     "engine": {
@@ -72,6 +72,12 @@
         "enabled": false
       },
       "Wan2.2 5B": {
+        "enabled": false
+      },
+      "MiniMax-H3-Image": {
+        "enabled": false
+      },
+      "MiniMax-H3-Image Edit": {
         "enabled": false
       }
     }
@@ -160,6 +166,25 @@
       "lora": false,
       "keep_denoising": true
     },
+    "MiniMax-H3-Image": {
+      "id": "minimax_h3_image",
+      "npu_files": "all_npu_files/minimax_h3_image",
+      "worker": false,
+      "lora": false,
+      "steps": 6,
+      "allowed_steps": [
+        6
+      ],
+      "min_size": 512,
+      "max_size": 4736,
+      "size_multiple": 32,
+      "max_pixels": 16822272,
+      "recommended_pixels": 3600000,
+      "license": {
+        "name": "MiniMax-H3-Image Community License (no rights in the US, EU, UK or South Korea without a license from MiniMax)",
+        "url": "https://huggingface.co/MiniMaxAI/MiniMax-H3-Image"
+      }
+    },
     "FLUX.2 Klein 4B Edit": {
       "id": "flux2_klein_4B_edit",
       "kind": "edit",
@@ -221,6 +246,28 @@
       "max_images": 1,
       "max_pixels": 1100000,
       "reference_preparation": "ming"
+    },
+    "MiniMax-H3-Image Edit": {
+      "id": "minimax_h3_image",
+      "npu_files": "all_npu_files/minimax_h3_image",
+      "worker": false,
+      "lora": false,
+      "steps": 6,
+      "allowed_steps": [
+        6
+      ],
+      "min_size": 512,
+      "max_size": 4736,
+      "size_multiple": 32,
+      "max_pixels": 16822272,
+      "recommended_pixels": 3600000,
+      "license": {
+        "name": "MiniMax-H3-Image Community License (no rights in the US, EU, UK or South Korea without a license from MiniMax)",
+        "url": "https://huggingface.co/MiniMaxAI/MiniMax-H3-Image"
+      },
+      "kind": "edit",
+      "max_images": 2,
+      "reference_preparation": "minimax_h3_image"
     },
     "SeedVR2 3B": {
       "id": "seedvr2_3B",

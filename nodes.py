@@ -56,19 +56,23 @@ def _interrupted():
     return model_management is not None and model_management.processing_interrupted()
 
 
+MAX_SIDE = 4736   # the largest side of any model (MiniMax-H3-Image); each model's own limit is in models.json
+
+
 def _image_size_inputs():
     options = {"default": 1024, "min": 16, "max": 2048, "step": 16}
     return {name: ("INT", options.copy()) for name in ("width", "height")}
 
 
-# aspect_ratio -> the sizes offered for it: exact ratio, multiples of 16, sides up to 2048.
+# aspect_ratio -> the sizes offered for it: exact ratio, multiples of 16. Sides above 2048 are for
+# MiniMax-H3-Image and multiples of 32; the other models refuse them.
 # Portrait ratios are the landscape sizes turned around. The first size chosen for a ratio
 # is the one closest to 1 megapixel. The web UI's 1:1 sizes are all here.
 _LANDSCAPE_SIZES = {
-    "1:1": [(512, 512), (768, 768), (1024, 1024), (1536, 1536), (2048, 2048)],
-    "4:3": [(768, 576), (1024, 768), (1152, 864), (1280, 960), (1536, 1152), (2048, 1536)],
-    "3:2": [(768, 512), (1152, 768), (1248, 832), (1536, 1024), (1920, 1280)],
-    "16:9": [(1024, 576), (1280, 720), (1536, 864), (1792, 1008), (2048, 1152)],
+    "1:1": [(512, 512), (768, 768), (1024, 1024), (1536, 1536), (2048, 2048), (4096, 4096)],
+    "4:3": [(768, 576), (1024, 768), (1152, 864), (1280, 960), (1536, 1152), (2048, 1536), (2304, 1728), (4608, 3456)],
+    "3:2": [(768, 512), (1152, 768), (1248, 832), (1536, 1024), (1920, 1280), (2496, 1664), (4608, 3072)],
+    "16:9": [(1024, 576), (1280, 720), (1536, 864), (1792, 1008), (2048, 1152), (2560, 1440), (4608, 2592)],
 }
 RATIO_SIZES = {}
 for _ratio, _sizes in _LANDSCAPE_SIZES.items():
@@ -89,7 +93,7 @@ ALL_SIZES = [_size_label(*s) for r in RATIO_ORDER for s in RATIO_SIZES[r]]
 
 def _custom_size_inputs():
     """width and height typed in for Custom only: no sockets, sizes are connected through image_size."""
-    options = {"default": 1024, "min": 16, "max": 2048, "step": 16, "socketless": True}
+    options = {"default": 1024, "min": 16, "max": MAX_SIDE, "step": 16, "socketless": True}
     return {name: ("INT", options.copy()) for name in ("width", "height")}
 
 
@@ -99,9 +103,11 @@ def _size_preset_inputs():
     return {
         "aspect_ratio": (RATIO_ORDER + [SIZE_CUSTOM], {
             "default": "1:1",
-            "tooltip": "Width:height. Custom: type width and height (16-2048, multiples of 16)."}),
+            "tooltip": "Width:height. Custom: type width and height (16-2048, multiples of 16; "
+                       "MiniMax-H3-Image: 512-4736, multiples of 32)."}),
         "size": (ALL_SIZES, {"default": _size_label(1024, 1024),
-                             "tooltip": "Image size (width × height) for the chosen aspect ratio"}),
+                             "tooltip": "Image size (width × height) for the chosen aspect ratio. Sides above 2048 "
+                                        "are only for MiniMax-H3-Image, which is made for 2048 × 2048 and larger."}),
         **_custom_size_inputs(),
     }
 
@@ -116,11 +122,11 @@ def _edit_toggle_inputs():
     }
 
 
-def _edit_output_size(image_w, image_h, box_w, box_h, keep_ratio, match_input, max_pixels=0):
+def _edit_output_size(image_w, image_h, box_w, box_h, keep_ratio, match_input, max_pixels=0, max_side=2048, multiple=16):
     """The edit output size, as the VigenFlow Studio computes it: match_input uses the input's size
     (scaled down to fit 2048), keep_ratio fits the input's shape inside box_w x box_h, else the box.
-    Sides are rounded to multiples of 16 within 16..2048. With max_pixels (Ming-Image), a size that
-    follows the image is scaled down to stay within it."""
+    Sides are rounded to the model's multiple (16; MiniMax-H3-Image: 32), up to max_side. With max_pixels
+    (Ming-Image, MiniMax-H3-Image), a size that follows the image is scaled down to stay within it."""
     if match_input:
         scale = min(1.0, 2048 / max(image_w, image_h))
     elif keep_ratio:
@@ -128,7 +134,8 @@ def _edit_output_size(image_w, image_h, box_w, box_h, keep_ratio, match_input, m
     else:
         return box_w, box_h
     while True:
-        width, height = (max(16, min(2048, int(round(side * scale / 16)) * 16)) for side in (image_w, image_h))
+        width, height = (max(multiple, min(max_side, int(round(side * scale / multiple)) * multiple))
+                         for side in (image_w, image_h))
         if not max_pixels or width * height <= max_pixels:
             return width, height
         scale *= 0.99
@@ -225,13 +232,16 @@ def _prepare_references(images, folder, limit="Auto", budget=0, preparation=""):
     for i, (im, ((w, h), (tw, th))) in enumerate(zip(pictures, plan), 1):
         sent = (tw // patch) * (th // patch)
         size = f"{im.size[0]} × {im.size[1]}"
-        used = ""
+        used, note = "", f" ({sent} tokens)"
         if preparation == "flux3":   # the worker resizes it again: show that size and its tokens
             uw, uh = _flux3_prepared(tw, th, len(plan) > 1)
             sent = (uw // 16) * (uh // 16)
             used = f" → FLUX.3 uses {uw} × {uh}" if (uw, uh) != (tw, th) else ""
+            note = f" ({sent} tokens)"
+        elif preparation == "minimax_h3_image":   # the worker resizes it for its two encoders: no token count
+            sent, note = 0, ""
         lines.append(f"· image {i}: {size}" + (f" → resized {tw} × {th}" if (tw, th) != im.size else "") +
-                     f"{used} ({sent} tokens)")
+                     f"{used}{note}")
         if (w, h) != im.size:
             im = im.resize((w, h), Image.LANCZOS)
         left, top = (w - tw) // 2, (h - th) // 2
@@ -372,17 +382,16 @@ def run_text_to_image(model, prompt, seed, steps, width, height, lora, lora_scal
         raise ValueError("prompt is empty")
     if latent_size is not None:
         width, height = _size_from_latent(latent_size)
-    if not (16 <= width <= 2048 and 16 <= height <= 2048):
-        raise ValueError("width and height must be between 16 and 2048 pixels")
-    if width % 16 or height % 16:
-        raise ValueError("width and height must be multiples of 16")
     host = npu_worker.default_host_dir()
     spec = npu_worker.model_spec(host, model)
-    if min(width, height) < spec["min_size"]:
-        raise ValueError(f"{model} makes images from {spec['min_size']} to 2048 pixels per side")
+    if min(width, height) < spec["min_size"] or max(width, height) > spec["max_size"]:
+        raise ValueError(f"{model} makes images from {spec['min_size']} to {spec['max_size']} pixels per side "
+                         f"(this is {width} × {height})")
+    if width % spec["size_multiple"] or height % spec["size_multiple"]:
+        raise ValueError(f"{model}: width and height must be multiples of {spec['size_multiple']} (this is {width} × {height})")
     if spec["max_pixels"] and width * height > spec["max_pixels"]:
-        raise ValueError(f"{model} makes images of up to {spec['max_pixels'] / 1e6:g} megapixels, such as "
-                         f"1024 × 1024 (this is {width} × {height})")
+        raise ValueError(f"{model} makes images of up to {spec['max_pixels'] / 1e6:.1f} megapixels "
+                         f"(this is {width} × {height})")
     if spec["id"] == "ideogram_4_6_dev" and max(width, height) > 6 * min(width, height):
         raise ValueError("Ideogram supports aspect ratios up to 6:1")
     if not spec["lora"] and (lora_stack or lora_file.strip() or lora not in ("none", "config default")):
@@ -515,20 +524,24 @@ def run_text_to_image(model, prompt, seed, steps, width, height, lora, lora_scal
               f"{'; denoising weights kept loaded' if keep_loaded else '; released after this image'}")
     loras = (" LoRAs " + ", ".join(f"{os.path.basename(f)} x{s:g}" for f, s, _ in stack) + ";") if stack else ""
     print(f"[VigenFlow {model}] {width}x{height} seed {seed} steps {steps};{loras} {timings}; {memory}", flush=True)
+    size_note = ""
+    if width * height < spec["recommended_pixels"]:
+        size_note = f"{model} is made for about 4 megapixels or more, such as 2048 × 2048; smaller images can look weaker"
+        print(f"[VigenFlow {model}] {size_note}", flush=True)
     for line in ref_lines:
         print(f"[VigenFlow {model}] reference {line[2:]}", flush=True)
     for note in trigger_notes:
         print(f"[VigenFlow {model}] LoRA trigger words, {note}", flush=True)
     reference_s = reply.get("conditioning_seconds", 0.0)
     runtime_summary = (
-        (f"References {len(refs)} image{'s' * (len(refs) > 1)}, {ref_tokens} tokens\n" +
+        (f"References {len(refs)} image{'s' * (len(refs) > 1)}" + (f", {ref_tokens} tokens" if ref_tokens else "") + "\n" +
          "".join(line + "\n" for line in ref_lines) +
          f"Reference encoder runtime {reference_s:.2f} s\n"
          f"Output size {width} × {height}\n" if refs else "") +
         f"Text encoder runtime {text_s:.2f} s\n"
         f"Denoising runtime {denoise_s:.2f} s\n"
         f"VAE decoder runtime {vae_s:.2f} s\n"
-        f"E2E runtime {e2e_s:.2f} s"
+        f"E2E runtime {e2e_s:.2f} s" + (f"\n{size_note}" if size_note else "")
     )
     return {
         "ui": {"text": [runtime_summary], **({"vigenflow_refs": [f"Sent to {model}:"] + ref_lines} if refs else {})},
@@ -624,7 +637,7 @@ class VigenFlowTextToImage:
 
 class VigenFlowImageEdit:
     """Prompt + reference images -> image with a VigenFlow edit model (FLUX.2 Klein 4B Edit: 1-4
-    references; Qwen-Image, FLUX.3 and Ideogram Edit: 1-10; Ming-Image Edit: 1). Text encoder, reference encoder,
+    references; Qwen-Image, FLUX.3 and Ideogram Edit: 1-10; MiniMax-H3-Image Edit: 1-2; Ming-Image Edit: 1). Text encoder, reference encoder,
     denoising and VAE decode run in its run.exe."""
 
     @classmethod
@@ -693,9 +706,9 @@ class VigenFlowImageEdit:
         if (keep_ratio or match_input) and size_from_image > len(images):
             raise ValueError(f"size_from_image is {size_from_image}, but there are only {len(images)} image(s)")
         image = images[size_from_image - 1]
-        max_pixels = npu_worker.model_spec(npu_worker.default_host_dir(), model)["max_pixels"]
+        spec = npu_worker.model_spec(npu_worker.default_host_dir(), model)
         width, height = _edit_output_size(int(image.shape[2]), int(image.shape[1]), box_w, box_h,
-                                          keep_ratio, match_input, max_pixels)
+                                          keep_ratio, match_input, spec["max_pixels"], spec["max_size"], spec["size_multiple"])
         if prompt_text is not None:
             prompt = prompt_text
         if edit_input is not None:
@@ -1167,8 +1180,8 @@ class VigenFlowImageSize:
 
     def get_size(self, aspect_ratio, size, width, height):
         width, height = _chosen_size(aspect_ratio, size, width, height)
-        if not (16 <= width <= 2048 and 16 <= height <= 2048) or width % 16 or height % 16:
-            raise ValueError("width and height must be 16-2048 pixels and multiples of 16")
+        if not (16 <= width <= MAX_SIDE and 16 <= height <= MAX_SIDE) or width % 16 or height % 16:
+            raise ValueError(f"width and height must be 16-{MAX_SIDE} pixels and multiples of 16")
         return ((width, height),)
 
 
@@ -1285,8 +1298,8 @@ class VigenFlowEditSize:
 
     def get_size(self, aspect_ratio, size, width, height, keep_ratio, match_input, size_from_image=1):
         width, height = _chosen_size(aspect_ratio, size, width, height)
-        if not (16 <= width <= 2048 and 16 <= height <= 2048) or width % 16 or height % 16:
-            raise ValueError("width and height must be 16-2048 pixels and multiples of 16")
+        if not (16 <= width <= MAX_SIDE and 16 <= height <= MAX_SIDE) or width % 16 or height % 16:
+            raise ValueError(f"width and height must be 16-{MAX_SIDE} pixels and multiples of 16")
         return ({"size": (width, height), "keep_ratio": keep_ratio, "match_input": match_input,
                  "size_from_image": size_from_image},)
 
